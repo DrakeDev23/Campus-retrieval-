@@ -344,8 +344,8 @@ export default function AdminVerifyPassPage() {
           {/* Header Title Banner */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="w-12 h-12 rounded-xl bg-yellow-100 text-yellow-950 border border-yellow-300 flex items-center justify-center shrink-0">
-                <QrCode className="w-6 h-6 text-yellow-700" />
+              <span className="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
+                <QrCode className="w-6 h-6 text-blue-600" />
               </span>
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
@@ -362,7 +362,7 @@ export default function AdminVerifyPassPage() {
               <button
                 type="button"
                 onClick={loadDemoActive}
-                className="px-2.5 py-1.5 rounded-lg bg-yellow-100 hover:bg-yellow-200 text-yellow-950 border border-yellow-300 text-[11px] font-bold transition cursor-pointer shadow-2xs"
+                className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 text-[11px] font-bold transition cursor-pointer shadow-2xs"
                 title="Fill active QR pass demo"
               >
                 Demo Active QR
@@ -415,7 +415,7 @@ export default function AdminVerifyPassPage() {
                 }}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${
                   activeMode === 'qr'
-                    ? 'bg-yellow-400 text-slate-950 shadow-2xs font-bold'
+                    ? 'bg-blue-600 text-white shadow-2xs font-bold'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
               >
@@ -430,7 +430,7 @@ export default function AdminVerifyPassPage() {
                 }}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${
                   activeMode === 'manual'
-                    ? 'bg-yellow-400 text-slate-950 shadow-2xs font-bold'
+                    ? 'bg-blue-600 text-white shadow-2xs font-bold'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
               >
@@ -454,7 +454,7 @@ export default function AdminVerifyPassPage() {
                     onChange={(e) => setQrText(e.target.value)}
                     disabled={isLocked || isVerifying}
                     placeholder='{"claimId":"CLM-2026-0710","itemId":"...","passCode":"..."}'
-                    className="w-full p-3 font-mono text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400/30 focus:border-yellow-500 disabled:opacity-50"
+                    className="w-full p-3 font-mono text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 disabled:opacity-50"
                   />
                   <div className="flex justify-between items-center mt-1 text-[11px] text-slate-400">
                     <span>Paste output from external USB barcode / 2D scanner or mobile camera.</span>
@@ -475,7 +475,7 @@ export default function AdminVerifyPassPage() {
                       onChange={(e) => setManualClaimId(e.target.value)}
                       disabled={isLocked || isVerifying}
                       placeholder="e.g. CLM-2026-0710"
-                      className="w-full p-3 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400/30 focus:border-yellow-500 font-mono disabled:opacity-50"
+                      className="w-full p-3 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 font-mono disabled:opacity-50"
                     />
                   </div>
                   <div>
@@ -490,7 +490,7 @@ export default function AdminVerifyPassPage() {
                       onChange={(e) => setManualPin(e.target.value)}
                       disabled={isLocked || isVerifying}
                       placeholder="e.g. 582-914"
-                      className="w-full p-3 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400/30 focus:border-yellow-500 font-mono font-bold tracking-wider disabled:opacity-50"
+                      className="w-full p-3 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 font-mono font-bold tracking-wider disabled:opacity-50"
                     />
                   </div>
                   <p className="sm:col-span-2 text-[11px] text-slate-500">
@@ -503,16 +503,16 @@ export default function AdminVerifyPassPage() {
                 <button
                   type="submit"
                   disabled={isLocked || isVerifying}
-                  className="px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-950 text-xs font-bold transition shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                 >
                   {isVerifying ? (
                     <>
-                      <RotateCw className="w-4 h-4 animate-spin text-slate-950" />
+                      <RotateCw className="w-4 h-4 animate-spin text-white" />
                       <span>Verifying Pass...</span>
                     </>
                   ) : (
                     <>
-                      <ShieldCheck className="w-4 h-4 text-slate-950" />
+                      <ShieldCheck className="w-4 h-4 text-white" />
                       <span>Verify Pass</span>
                     </>
                   )}
@@ -652,23 +652,23 @@ export default function AdminVerifyPassPage() {
                     )}
 
                     {/* Mandatory Physical School ID Verification Banner */}
-                    <div className="p-4 rounded-xl bg-yellow-50 border border-yellow-300 text-yellow-950 text-xs space-y-3">
+                    <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-slate-800 text-xs space-y-3">
                       <div className="flex items-center gap-2">
-                        <ShieldCheck className="w-5 h-5 text-yellow-700 shrink-0" />
-                        <h3 className="font-bold uppercase tracking-wider text-yellow-900">
+                        <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0" />
+                        <h3 className="font-bold uppercase tracking-wider text-blue-800">
                           Mandatory Security Inspection Checklist
                         </h3>
                       </div>
-                      <p className="text-xs text-yellow-950 leading-relaxed">
+                      <p className="text-xs text-slate-700 leading-relaxed">
                         Per institutional custody protocol, you must physically inspect the student's original university ID card. Verify that the photo and student number match <strong>{verifyResult.claim.claimantName} ({verifyResult.claim.claimantId || verifyResult.claim.studentId})</strong> before releasing the property.
                       </p>
 
-                      <label className="flex items-start gap-3 p-3 rounded-lg bg-white border border-yellow-300 cursor-pointer hover:bg-yellow-50/50 transition select-none">
+                      <label className="flex items-start gap-3 p-3 rounded-lg bg-white border border-blue-200 cursor-pointer hover:bg-blue-50/50 transition select-none">
                         <input
                           type="checkbox"
                           checked={schoolIdVerified}
                           onChange={(e) => setSchoolIdVerified(e.target.checked)}
-                          className="mt-0.5 w-4 h-4 text-yellow-600 rounded border-slate-300 focus:ring-yellow-500 cursor-pointer"
+                          className="mt-0.5 w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
                         />
                         <span className="text-xs font-bold text-slate-900">
                           I confirm that I have physically inspected the student's original university ID card, and the credentials match the claimant profile.

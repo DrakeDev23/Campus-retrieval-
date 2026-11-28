@@ -40,13 +40,13 @@ export default function Header({
           <div
             className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-semibold shadow-2xs whitespace-nowrap shrink-0 ${
               mode === 'admin'
-                ? 'bg-yellow-100/90 border-yellow-300 text-yellow-950 font-bold'
+                ? 'bg-blue-50/90 border-blue-200/90 text-blue-800 font-bold'
                 : 'bg-blue-50/90 border-blue-200/90 text-blue-800'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full shrink-0 animate-pulse ${
-                mode === 'admin' ? 'bg-yellow-500' : 'bg-blue-600'
+                mode === 'admin' ? 'bg-blue-600' : 'bg-blue-600'
               }`}
             />
             <span className="hidden sm:inline font-bold">Active Term:</span>

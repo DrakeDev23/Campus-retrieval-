@@ -195,8 +195,8 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
     <div className="space-y-6">
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold bg-yellow-100 text-yellow-950 border border-yellow-300 mb-2">
-            <ShieldCheck className="w-3.5 h-3.5 text-yellow-700" />
+          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-2">
+            <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
             <span>Authorized Intake &amp; Vault Custody</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
@@ -210,9 +210,9 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-950 text-xs font-bold shadow-xs transition cursor-pointer shrink-0 self-start sm:self-center"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer shrink-0 self-start sm:self-center"
         >
-          <PlusCircle className="w-4 h-4 text-slate-950" />
+          <PlusCircle className="w-4 h-4 text-white" />
           <span>+ Log Found Item</span>
         </button>
       </div>
@@ -233,8 +233,8 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                 onClick={() => setStatusFilter(tab.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
                   isActive
-                    ? 'bg-yellow-400 text-slate-950 font-bold shadow-2xs'
-                    : 'bg-slate-100 hover:bg-yellow-50 hover:text-yellow-950 text-slate-600'
+                    ? 'bg-blue-600 text-white font-bold shadow-2xs'
+                    : 'bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-600'
                 }`}
               >
                 {tab.label}
@@ -250,7 +250,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
             placeholder="Search items, custody, location..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-yellow-400/30 focus:border-yellow-500"
+            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
           />
         </div>
       </div>
@@ -383,7 +383,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
             >
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
                 <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                  <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
                     <PackageCheck className="w-4 h-4" />
                   </span>
                   <h3 className="text-base font-bold text-slate-900">
@@ -414,7 +414,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                     value={formData.title}
                     onChange={(e) => setFormData((p) => ({ ...p, title: e.target.value }))}
                     placeholder="e.g. Sony WH-1000XM4 Headphones"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
                   {formErrors.title && <p className="text-[11px] text-red-600 mt-1">{formErrors.title}</p>}
                 </div>
@@ -425,7 +425,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                     <select
                       value={formData.category}
                       onChange={(e) => setFormData((p) => ({ ...p, category: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     >
                       {CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
@@ -440,7 +440,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                     <select
                       value={formData.status}
                       onChange={(e) => setFormData((p) => ({ ...p, status: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     >
                       <option value="In Custody">In Custody</option>
                       <option value="Claimed">Claimed</option>
@@ -457,7 +457,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                       value={formData.location}
                       onChange={(e) => setFormData((p) => ({ ...p, location: e.target.value }))}
                       placeholder="e.g. Student Center Cafeteria"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     />
                     {formErrors.location && <p className="text-[11px] text-red-600 mt-1">{formErrors.location}</p>}
                   </div>
@@ -469,7 +469,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                       value={formData.custody}
                       onChange={(e) => setFormData((p) => ({ ...p, custody: e.target.value }))}
                       placeholder="e.g. Locker #04 (Self-Service)"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     />
                     {formErrors.custody && <p className="text-[11px] text-red-600 mt-1">{formErrors.custody}</p>}
                   </div>
@@ -482,12 +482,12 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                     value={formData.description}
                     onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
                     placeholder="General description visible to students on the public browse catalog..."
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200">
-                  <label className="block font-bold text-amber-950 mb-1">
+                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200">
+                  <label className="block font-bold text-blue-900 mb-1">
                     Hidden Identifying Details (Admin Vault Only) *
                   </label>
                   <textarea
@@ -495,9 +495,9 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                     value={formData.hiddenIdentifiers}
                     onChange={(e) => setFormData((p) => ({ ...p, hiddenIdentifiers: e.target.value }))}
                     placeholder="Withheld serial numbers, device MAC address, stickers, hidden contents, or unique scratches..."
-                    className="w-full px-3.5 py-2 rounded-xl border border-amber-300 bg-white text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-blue-300 bg-white text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
-                  <p className="text-[10px] text-amber-800 mt-1">
+                  <p className="text-[10px] text-blue-800 mt-1">
                     These details are never exposed to public browse views. They are used exclusively by administrators to compare against claimant proof.
                   </p>
                   {formErrors.hiddenIdentifiers && (
@@ -525,7 +525,7 @@ export default function AdminFoundItemsView({ items = [], claims = [] }) {
                   <button
                     type="submit"
                     disabled={isSaving}
-                    className="px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold transition cursor-pointer disabled:opacity-50"
+                    className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer disabled:opacity-50"
                   >
                     {isSaving ? 'Saving...' : modalMode === 'add' ? 'Log Found Item' : 'Save Changes'}
                   </button>
