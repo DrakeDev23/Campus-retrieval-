@@ -152,8 +152,8 @@ export default function AdminDashboard({ defaultTab }) {
               <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
-                    <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold bg-yellow-100 text-yellow-950 border border-yellow-300 mb-2">
-                      <ShieldCheck className="w-3.5 h-3.5 text-yellow-700" />
+                    <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
                       <span>Security Officer Verification Terminal</span>
                     </div>
                     <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
@@ -210,14 +210,14 @@ export default function AdminDashboard({ defaultTab }) {
                           onClick={() => setClaimStatusFilter(tab.id)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
                             isActive
-                              ? 'bg-yellow-400 text-slate-950 font-bold shadow-2xs'
-                              : 'bg-slate-100 hover:bg-yellow-50 hover:text-yellow-950 text-slate-600'
+                              ? 'bg-blue-600 text-white font-bold shadow-2xs'
+                              : 'bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-600'
                           }`}
                         >
                           <span>{tab.label}</span>
                           <span
                             className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                              isActive ? 'bg-slate-950/15 text-slate-950' : 'bg-slate-200 text-slate-700'
+                              isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
                             }`}
                           >
                             {tab.count}
@@ -235,7 +235,7 @@ export default function AdminDashboard({ defaultTab }) {
                         placeholder="Search item, ref, student..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-yellow-400/30 focus:border-yellow-500"
+                        className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
                       />
                     </div>
 
@@ -324,7 +324,7 @@ export default function AdminDashboard({ defaultTab }) {
                               <button
                                 type="button"
                                 onClick={() => navigate(`/admin/claims/${claim.id}`)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs shadow-2xs transition cursor-pointer"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition cursor-pointer"
                               >
                                 <span>Review</span>
                                 <ChevronRight className="w-3.5 h-3.5" />

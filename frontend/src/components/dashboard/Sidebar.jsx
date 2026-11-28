@@ -119,7 +119,7 @@ export default function Sidebar({
             <div className="relative shrink-0">
               <div
                 className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center text-xs shadow-xs ${
-                  mode === 'admin' ? 'bg-yellow-400 text-slate-950 font-extrabold' : 'bg-blue-600 text-white'
+                  mode === 'admin' ? 'bg-blue-600 text-white font-extrabold' : 'bg-blue-600 text-white'
                 }`}
               >
                 {initials}
@@ -149,11 +149,11 @@ export default function Sidebar({
           <span
             className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
               mode === 'admin'
-                ? 'text-yellow-900 bg-yellow-100/80 border-yellow-300'
+                ? 'text-blue-800 bg-blue-50 border-blue-200'
                 : 'text-emerald-800 bg-emerald-50/90 border-emerald-200'
             }`}
           >
-            <ShieldCheck className={`w-3 h-3 ${mode === 'admin' ? 'text-yellow-700' : 'text-emerald-600'}`} />
+            <ShieldCheck className={`w-3 h-3 ${mode === 'admin' ? 'text-blue-600' : 'text-emerald-600'}`} />
             <span>{roleBadge}</span>
           </span>
         </div>
@@ -168,14 +168,14 @@ export default function Sidebar({
           <Link to="/" className="flex items-center gap-2.5 group">
             <span
               className={`flex h-9 w-9 items-center justify-center rounded-xl shadow-xs font-bold text-base transition ${
-                mode === 'admin' ? 'bg-yellow-400 text-slate-950 group-hover:bg-yellow-300' : 'bg-blue-600 text-white group-hover:bg-blue-700'
+                mode === 'admin' ? 'bg-blue-600 text-white group-hover:bg-blue-700' : 'bg-blue-600 text-white group-hover:bg-blue-700'
               }`}
             >
               {mode === 'admin' ? 'AD' : 'CR'}
             </span>
             <div className="flex flex-col leading-tight">
               <span className="text-base font-bold text-slate-900 tracking-tight">
-                Campus<span className={mode === 'admin' ? 'text-yellow-600' : 'text-blue-600'}>Retrieval</span>
+                Campus<span className={mode === 'admin' ? 'text-blue-600' : 'text-blue-600'}>Retrieval</span>
               </span>
               <span className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase">
                 {mode === 'admin' ? 'Admin Verification' : 'Student Portal'}
@@ -212,17 +212,17 @@ export default function Sidebar({
               className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left ${
                 isActive
                   ? mode === 'admin'
-                    ? 'bg-yellow-400 text-slate-950 font-bold shadow-xs'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
                     : 'bg-blue-600 text-white shadow-xs'
                   : item.isAction
                   ? 'text-blue-700 bg-blue-50/60 hover:bg-blue-100/70'
                   : mode === 'admin'
-                  ? 'text-slate-600 hover:text-yellow-950 hover:bg-yellow-50'
+                  ? 'text-slate-600 hover:text-blue-700 hover:bg-blue-50'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? (mode === 'admin' ? 'text-slate-950' : 'text-white') : 'text-slate-400'}`} />
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? (mode === 'admin' ? 'text-white' : 'text-white') : 'text-slate-400'}`} />
                 <span>{item.label}</span>
               </div>
               {messageUnreadCount > 0 && (item.id === 'claims-tracking' || item.id === 'admin-claims') ? (
@@ -230,10 +230,10 @@ export default function Sidebar({
                   className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                     isActive
                       ? mode === 'admin'
-                        ? 'bg-slate-950 text-yellow-300'
+                        ? 'bg-white text-blue-700'
                         : 'bg-white text-blue-700'
                       : mode === 'admin'
-                      ? 'bg-yellow-400 text-slate-950'
+                      ? 'bg-blue-600 text-white'
                       : 'bg-blue-600 text-white'
                   }`}
                   title={`${messageUnreadCount} unread message(s)`}
@@ -264,7 +264,7 @@ export default function Sidebar({
         <Link
           to="/"
           className={`flex h-10 w-10 items-center justify-center rounded-xl shadow-xs font-bold text-base transition ${
-            mode === 'admin' ? 'bg-yellow-400 text-slate-950 hover:bg-yellow-300 font-extrabold' : 'bg-blue-600 hover:bg-blue-700 text-white'
+            mode === 'admin' ? 'bg-blue-600 text-white hover:bg-blue-700 font-extrabold' : 'bg-blue-600 hover:bg-blue-700 text-white'
           }`}
           title={mode === 'admin' ? 'CampusRetrieval Admin Portal' : 'CampusRetrieval Student Portal'}
         >
@@ -297,7 +297,7 @@ export default function Sidebar({
               className={`w-11 h-11 flex items-center justify-center rounded-xl text-xs font-semibold transition cursor-pointer relative ${
                 isActive
                   ? mode === 'admin'
-                    ? 'bg-yellow-400 text-slate-950 font-bold shadow-xs'
+                    ? 'bg-blue-600 text-white font-bold shadow-xs'
                     : 'bg-blue-600 text-white shadow-xs'
                   : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
               }`}
@@ -305,7 +305,7 @@ export default function Sidebar({
               <Icon className="w-5 h-5 shrink-0" />
               {messageUnreadCount > 0 && (item.id === 'claims-tracking' || item.id === 'admin-claims') && (
                 <span className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-xs font-bold flex items-center justify-center border-2 border-white ${
-                  mode === 'admin' ? 'bg-slate-950 text-yellow-300' : 'bg-blue-600 text-white'
+                  mode === 'admin' ? 'bg-blue-600 text-white' : 'bg-blue-600 text-white'
                 }`}>
                   {messageUnreadCount > 9 ? '9+' : messageUnreadCount}
                 </span>
@@ -323,7 +323,7 @@ export default function Sidebar({
         >
           <div
             className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center text-xs shadow-xs ${
-              mode === 'admin' ? 'bg-yellow-400 text-slate-950 font-extrabold' : 'bg-blue-600 text-white'
+              mode === 'admin' ? 'bg-blue-600 text-white font-extrabold' : 'bg-blue-600 text-white'
             }`}
           >
             {initials}
