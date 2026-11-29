@@ -111,6 +111,33 @@ export default function Sidebar({
     navigate('/');
   };
 
+  /* ── Sidebar top logo/wordmark area (admin vs student) ── */
+  const sidebarLogo = (
+    <div className="px-4 pt-5 pb-4 border-b border-slate-200/80">
+      <Link
+        to="/"
+        className="flex items-center gap-3 group"
+        title={mode === 'admin' ? 'Campus Retrieval – Admin Portal' : 'Campus Retrieval – Student Portal'}
+      >
+        <div
+          className={`w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0 ${
+            mode === 'admin' ? 'bg-blue-600 text-white' : 'bg-blue-600 text-white'
+          }`}
+        >
+          {mode === 'admin' ? 'CR' : 'CR'}
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-extrabold text-[#0F172A] leading-tight tracking-tight truncate">
+            CampusRetrieval
+          </p>
+          <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider truncate">
+            {mode === 'admin' ? 'Admin Portal' : 'Student Portal'}
+          </p>
+        </div>
+      </Link>
+    </div>
+  );
+
   const profileFooter = (
     <div className="p-3.5 border-t border-slate-200 bg-slate-50/80 text-xs space-y-2">
       <div className="p-3 rounded-xl bg-white border border-slate-200/90 shadow-2xs">
@@ -163,22 +190,25 @@ export default function Sidebar({
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200 w-72 select-none">
-      <div className="p-5 border-b border-slate-200/80">
+      {/* ── Logo / Wordmark ── */}
+      <div className="px-4 pt-5 pb-4 border-b border-slate-200/80">
         <div className="flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5 group">
+          <Link to="/" className="flex items-center gap-3 group min-w-0">
             <span
-              className={`flex h-9 w-9 items-center justify-center rounded-xl shadow-xs font-bold text-base transition ${
-                mode === 'admin' ? 'bg-blue-600 text-white group-hover:bg-blue-700' : 'bg-blue-600 text-white group-hover:bg-blue-700'
+              className={`flex h-9 w-9 items-center justify-center rounded-xl shadow-sm font-extrabold text-sm shrink-0 transition ${
+                mode === 'admin'
+                  ? 'bg-blue-600 text-white group-hover:bg-blue-700'
+                  : 'bg-blue-600 text-white group-hover:bg-blue-700'
               }`}
             >
-              {mode === 'admin' ? 'AD' : 'CR'}
+              CR
             </span>
-            <div className="flex flex-col leading-tight">
-              <span className="text-base font-bold text-slate-900 tracking-tight">
-                Campus<span className={mode === 'admin' ? 'text-blue-600' : 'text-blue-600'}>Retrieval</span>
+            <div className="flex flex-col leading-tight min-w-0">
+              <span className="text-sm font-extrabold text-[#0F172A] tracking-tight truncate">
+                CampusRetrieval
               </span>
-              <span className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase">
-                {mode === 'admin' ? 'Admin Verification' : 'Student Portal'}
+              <span className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase truncate">
+                {mode === 'admin' ? 'Admin Portal' : 'Student Portal'}
               </span>
             </div>
           </Link>
@@ -187,7 +217,7 @@ export default function Sidebar({
             <button
               type="button"
               onClick={handleToggle}
-              className="p-1.5 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+              className="p-1.5 text-slate-400 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition cursor-pointer shrink-0"
               aria-label="Collapse sidebar"
               title="Collapse sidebar"
             >
@@ -209,32 +239,28 @@ export default function Sidebar({
               key={item.id}
               type="button"
               onClick={() => handleNavClick(item)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-blue-400 ${
                 isActive
-                  ? mode === 'admin'
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'bg-blue-600 text-white shadow-xs'
+                  ? 'bg-blue-600 text-white font-bold shadow-sm'
                   : item.isAction
-                  ? 'text-blue-700 bg-blue-50/60 hover:bg-blue-100/70'
+                  ? 'text-blue-700 bg-[#DBEAFE] hover:bg-blue-100'
                   : mode === 'admin'
-                  ? 'text-slate-600 hover:text-blue-700 hover:bg-blue-50'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                  ? 'text-[#334155] hover:text-blue-700 hover:bg-[#EFF6FF]'
+                  : 'text-[#334155] hover:text-slate-900 hover:bg-slate-100/80'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? (mode === 'admin' ? 'text-white' : 'text-white') : 'text-slate-400'}`} />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? 'text-white' : item.isAction ? 'text-blue-600' : 'text-slate-400'
+                  }`}
+                />
                 <span>{item.label}</span>
               </div>
               {messageUnreadCount > 0 && (item.id === 'claims-tracking' || item.id === 'admin-claims') ? (
                 <span
                   className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    isActive
-                      ? mode === 'admin'
-                        ? 'bg-white text-blue-700'
-                        : 'bg-white text-blue-700'
-                      : mode === 'admin'
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-blue-600 text-white'
+                    isActive ? 'bg-white text-blue-700' : 'bg-blue-600 text-white'
                   }`}
                   title={`${messageUnreadCount} unread message(s)`}
                 >
