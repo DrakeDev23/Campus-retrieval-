@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck, Search, ChevronRight, PackageCheck, AlertTriangle, Clock } from '../components/dashboard/icons';
+import { ShieldCheck, Search, ChevronRight } from '../components/dashboard/icons';
 import Sidebar from '../components/dashboard/Sidebar';
 import Header from '../components/dashboard/Header';
 import AdminFoundItemsView from '../components/admin/AdminFoundItemsView';
@@ -107,8 +107,60 @@ export default function AdminDashboard({ defaultTab }) {
   const rejectedCount = claims.filter((c) => c.status === 'Rejected').length;
   const needsInfoCount = claims.filter((c) => c.status === 'Needs More Info').length;
 
+  /* ── Stat card definitions (layout-only, same data bindings) ── */
+  const statCards = [
+    {
+      label: 'Total Claims',
+      value: totalCount,
+      wrapperClass: 'bg-blue-600 border-blue-700',
+      valueClass: 'text-white',
+      labelClass: 'text-blue-100',
+    },
+    {
+      label: 'In Verification',
+      value: inVerificationCount,
+      wrapperClass: 'bg-white border-slate-200',
+      valueClass: 'text-[#0F172A]',
+      labelClass: 'text-slate-500',
+    },
+    {
+      label: 'Ready for Pickup',
+      value: readyCount,
+      wrapperClass: 'bg-white border-slate-200',
+      valueClass: 'text-[#0F172A]',
+      labelClass: 'text-slate-500',
+    },
+    {
+      label: 'Successfully Retrieved',
+      value: retrievedCount,
+      wrapperClass: 'bg-white border-slate-200',
+      valueClass: 'text-[#0F172A]',
+      labelClass: 'text-slate-500',
+    },
+    {
+      label: 'Needs More Info',
+      value: needsInfoCount,
+      wrapperClass: 'bg-white border-slate-200',
+      valueClass: 'text-[#0F172A]',
+      labelClass: 'text-slate-500',
+    },
+    {
+      label: 'Rejected',
+      value: rejectedCount,
+      wrapperClass: 'bg-white border-slate-200',
+      valueClass: 'text-[#0F172A]',
+      labelClass: 'text-slate-500',
+    },
+  ];
+
+  const PAGE_TITLES = {
+    'admin-claims': 'Claims Verification',
+    'admin-items': 'Found Items Custody',
+    'admin-browse': 'Browse Public Catalog',
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-[#F0F4F8] flex">
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen(!sidebarOpen)}
@@ -144,55 +196,46 @@ export default function AdminDashboard({ defaultTab }) {
           }}
           semester="Admin Security Hub • Terminal #01"
           mode="admin"
+          pageTitle={PAGE_TITLES[activeTab] || 'Admin Dashboard'}
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
           {activeTab === 'admin-claims' && (
             <div className="space-y-6">
-              <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div>
-                    <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-2">
-                      <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Security Officer Verification Terminal</span>
-                    </div>
-                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                      All Student Ownership Claims
-                    </h1>
-                    <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-                      Cross-reference claimant private evidence against intake catalog vaults, advance stages, request clarification, and issue contactless retrieval PINs.
-                    </p>
-                  </div>
 
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 shrink-0">
-                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center min-w-[70px]">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5">Total</span>
-                      <span className="text-base font-extrabold text-slate-900">{totalCount}</span>
-                    </div>
-                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center min-w-[70px]">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5">Review</span>
-                      <span className="text-base font-extrabold text-slate-900">{inVerificationCount}</span>
-                    </div>
-                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center min-w-[70px]">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5">Ready</span>
-                      <span className="text-base font-extrabold text-slate-900">{readyCount}</span>
-                    </div>
-                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center min-w-[70px]">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5">Retrieved</span>
-                      <span className="text-base font-extrabold text-slate-900">{retrievedCount}</span>
-                    </div>
-                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center min-w-[70px]">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5">Needs Info</span>
-                      <span className="text-base font-extrabold text-slate-900">{needsInfoCount}</span>
-                    </div>
-                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center min-w-[70px]">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5">Rejected</span>
-                      <span className="text-base font-extrabold text-slate-900">{rejectedCount}</span>
-                    </div>
-                  </div>
+              {/* ── Page heading ── */}
+              <div>
+                <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-2">
+                  <span>Security Officer Verification Terminal</span>
                 </div>
+                <h1 className="text-2xl font-extrabold text-[#0F172A] tracking-tight leading-tight">
+                  Claims Verification
+                </h1>
+                <p className="text-xs text-slate-500 mt-1 max-w-xl leading-relaxed">
+                  Review claimant evidence, advance stages, request clarification, and issue contactless retrieval passes.
+                </p>
+              </div>
 
-                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 mt-6 pt-5 border-t border-slate-100">
+              {/* ── Stat cards row ── */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {statCards.map((card) => (
+                  <div
+                    key={card.label}
+                    className={`rounded-2xl border ${card.wrapperClass} px-4 py-4 flex flex-col gap-2 shadow-sm`}
+                  >
+                    <span className={`text-[10px] font-bold uppercase tracking-wider ${card.labelClass}`}>
+                      {card.label}
+                    </span>
+                    <span className={`text-3xl font-extrabold leading-none ${card.valueClass}`}>
+                      {card.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* ── Filter + search bar ── */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {[
                       { id: 'all', label: 'All', count: totalCount },
@@ -208,16 +251,16 @@ export default function AdminDashboard({ defaultTab }) {
                           key={tab.id}
                           type="button"
                           onClick={() => setClaimStatusFilter(tab.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400 ${
                             isActive
-                              ? 'bg-blue-600 text-white font-bold shadow-2xs'
+                              ? 'bg-blue-600 text-white font-bold shadow-sm'
                               : 'bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-600'
                           }`}
                         >
                           <span>{tab.label}</span>
                           <span
-                            className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                              isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                            className={`px-1.5 rounded-full text-[10px] font-mono font-bold ${
+                              isActive ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-700'
                             }`}
                           >
                             {tab.count}
@@ -227,22 +270,21 @@ export default function AdminDashboard({ defaultTab }) {
                     })}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1 sm:w-64">
-                      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="relative w-56">
+                      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       <input
                         type="text"
                         placeholder="Search item, ref, student..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                        className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition"
                       />
                     </div>
-
                     <select
                       value={sortOrder}
                       onChange={(e) => setSortOrder(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 cursor-pointer focus:outline-none"
+                      className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition"
                     >
                       <option value="newest">Newest First</option>
                       <option value="oldest">Oldest First</option>
@@ -251,55 +293,88 @@ export default function AdminDashboard({ defaultTab }) {
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+              {/* ── Claims table ── */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
-                        <th className="py-3 px-4">Claim Ref &amp; Item</th>
-                        <th className="py-3 px-4">Claimant Student</th>
-                        <th className="py-3 px-4">Date Filed</th>
-                        <th className="py-3 px-4">Custody Station</th>
-                        <th className="py-3 px-4">Status &amp; Stage</th>
-                        <th className="py-3 px-4 text-right">Action</th>
+                      <tr className="bg-[#EFF6FF] border-b border-blue-100 text-[#334155] font-semibold uppercase tracking-wider text-[11px]">
+                        <th className="py-3.5 px-5">Claim Ref &amp; Item</th>
+                        <th className="py-3.5 px-4">Claimant Student</th>
+                        <th className="py-3.5 px-4">Date Filed</th>
+                        <th className="py-3.5 px-4">Custody Station</th>
+                        <th className="py-3.5 px-4">Status &amp; Stage</th>
+                        <th className="py-3.5 px-5 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {claimsLoading ? (
-                        <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-400">
-                            Loading all student claims...
-                          </td>
-                        </tr>
+                        <>
+                          {[...Array(5)].map((_, i) => (
+                            <tr key={i} className="animate-pulse">
+                              <td className="py-4 px-5">
+                                <div className="h-2.5 w-20 bg-blue-100 rounded mb-2" />
+                                <div className="h-3.5 w-36 bg-slate-200 rounded mb-1.5" />
+                                <div className="h-2 w-24 bg-slate-100 rounded" />
+                              </td>
+                              <td className="py-4 px-4">
+                                <div className="h-3.5 w-28 bg-slate-200 rounded mb-1.5" />
+                                <div className="h-2 w-20 bg-slate-100 rounded" />
+                              </td>
+                              <td className="py-4 px-4"><div className="h-3 w-24 bg-slate-200 rounded" /></td>
+                              <td className="py-4 px-4"><div className="h-3 w-28 bg-slate-200 rounded" /></td>
+                              <td className="py-4 px-4">
+                                <div className="h-5 w-24 bg-blue-100 rounded-full mb-2" />
+                                <div className="h-2 w-16 bg-slate-100 rounded" />
+                              </td>
+                              <td className="py-4 px-5 text-right"><div className="h-7 w-16 bg-blue-100 rounded-xl ml-auto" /></td>
+                            </tr>
+                          ))}
+                        </>
                       ) : filteredClaims.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-400">
-                            No claims match the selected filter.
+                          <td colSpan={6} className="py-20 text-center">
+                            <div className="flex flex-col items-center gap-3">
+                              <div className="w-16 h-16 rounded-2xl bg-[#EFF6FF] border border-blue-100 flex items-center justify-center shadow-sm">
+                                <ShieldCheck className="w-8 h-8 text-blue-300" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-bold text-[#334155]">No claims found</p>
+                                <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto leading-relaxed">
+                                  {claimStatusFilter === 'all'
+                                    ? 'No student claims have been submitted yet. They will appear here once students file ownership claims.'
+                                    : `No claims match the selected filter. Try switching to a different status or clearing your search.`}
+                                </p>
+                              </div>
+                            </div>
                           </td>
                         </tr>
                       ) : (
-                        filteredClaims.map((claim) => (
-                          <tr key={claim.id} className="hover:bg-slate-50/80 transition">
-                            <td className="py-3.5 px-4">
-                              <span className="font-mono font-bold text-slate-500 text-[11px] block">
+                        filteredClaims.map((claim, idx) => (
+                          <tr
+                            key={claim.id}
+                            className={`hover:bg-[#EFF6FF] transition-colors ${idx % 2 !== 0 ? 'bg-slate-50/50' : 'bg-white'}`}
+                          >
+                            <td className="py-4 px-5">
+                              <span className="font-mono font-bold text-blue-600 text-[11px] block tracking-wide">
                                 {claim.referenceNo}
                               </span>
-                              <span className="font-bold text-slate-900 text-xs block mt-0.5">
+                              <span className="font-bold text-[#0F172A] text-xs block mt-0.5">
                                 {claim.itemName}
                               </span>
-                              <span className="text-[11px] text-slate-400 block">{claim.category}</span>
+                              <span className="text-[11px] text-slate-400 block mt-0.5">{claim.category}</span>
                             </td>
 
-                            <td className="py-3.5 px-4">
-                              <p className="font-bold text-slate-800">{claim.claimantName || 'Student'}</p>
-                              <p className="text-[11px] font-mono text-slate-400">ID: {claim.claimantId}</p>
+                            <td className="py-4 px-4">
+                              <p className="font-bold text-[#334155] text-xs">{claim.claimantName || 'Student'}</p>
+                              <p className="text-[11px] font-mono text-slate-400 mt-0.5">ID: {claim.claimantId}</p>
                             </td>
 
-                            <td className="py-3.5 px-4 text-slate-600 font-medium">{claim.dateSubmitted}</td>
+                            <td className="py-4 px-4 text-slate-600 font-medium text-xs">{claim.dateSubmitted}</td>
 
-                            <td className="py-3.5 px-4 text-slate-700 font-semibold">{claim.custodyLocation}</td>
+                            <td className="py-4 px-4 text-[#334155] font-semibold text-xs">{claim.custodyLocation}</td>
 
-                            <td className="py-3.5 px-4">
+                            <td className="py-4 px-4">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border inline-block ${claim.statusBadge}`}>
                                   {claim.status}
@@ -315,16 +390,16 @@ export default function AdminDashboard({ defaultTab }) {
                                   </span>
                                 )}
                               </div>
-                              <span className="text-[11px] text-slate-500 block mt-1">
+                              <span className="text-[11px] text-slate-400 font-medium block mt-1.5">
                                 Stage {claim.currentStage} of 6
                               </span>
                             </td>
 
-                            <td className="py-3.5 px-4 text-right">
+                            <td className="py-4 px-5 text-right">
                               <button
                                 type="button"
                                 onClick={() => navigate(`/admin/claims/${claim.id}`)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-xs shadow-sm transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1"
                               >
                                 <span>Review</span>
                                 <ChevronRight className="w-3.5 h-3.5" />
@@ -336,6 +411,19 @@ export default function AdminDashboard({ defaultTab }) {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Table footer with result count */}
+                {!claimsLoading && filteredClaims.length > 0 && (
+                  <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between">
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      Showing <span className="font-bold text-slate-700">{filteredClaims.length}</span> of{' '}
+                      <span className="font-bold text-slate-700">{totalCount}</span> claims
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      AY 2026–2027 • 1st Semester
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           )}
