@@ -26,7 +26,6 @@ export default function Header({
     <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
       <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 min-w-0">
 
-        {/* Left: hamburger + page title */}
         <div className="flex items-center gap-3 min-w-0">
           {!sidebarOpen && (
             <button
@@ -40,14 +39,12 @@ export default function Header({
             </button>
           )}
 
-          {/* Dynamic page title (desktop only) */}
           {pageTitle && (
             <h2 className="hidden lg:block text-sm font-bold text-[#0F172A] truncate">
               {pageTitle}
             </h2>
           )}
 
-          {/* Active term pill */}
           <div
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold shadow-sm whitespace-nowrap shrink-0 ${
               mode === 'admin'
@@ -61,7 +58,6 @@ export default function Header({
           </div>
         </div>
 
-        {/* Right: browse shortcut + notifications */}
         <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"

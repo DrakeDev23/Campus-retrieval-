@@ -481,7 +481,6 @@ export default function ClaimsTrackingView({ claims = [], unreadCounts }) {
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-                    {/* QR Code Container with White Quiet-Zone Margin */}
                     <div className="md:col-span-4 flex flex-col items-center justify-center p-4 bg-white/5 border border-white/10 rounded-2xl text-center">
                       <div className="p-3 bg-white rounded-xl shadow-md border border-slate-200">
                         <QRCodeCanvas
@@ -508,7 +507,6 @@ export default function ClaimsTrackingView({ claims = [], unreadCounts }) {
                       </button>
                     </div>
 
-                    {/* Middle Info: Station, Validity, Instructions */}
                     <div className="md:col-span-4 flex flex-col justify-between gap-3 p-4 rounded-2xl bg-white/5 border border-white/10">
                       <div>
                         <span className="text-[10px] uppercase font-bold tracking-wider text-blue-300 block mb-1">
@@ -539,7 +537,6 @@ export default function ClaimsTrackingView({ claims = [], unreadCounts }) {
                       </div>
                     </div>
 
-                    {/* Right: Counter / Locker 6-digit PIN */}
                     <div className="md:col-span-4 flex flex-col justify-between items-center p-4 rounded-2xl bg-white/10 border border-white/20 text-center">
                       <div className="w-full">
                         <span className="text-[10px] font-semibold text-blue-200 uppercase tracking-widest block mb-1">

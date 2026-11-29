@@ -111,7 +111,6 @@ export default function Sidebar({
     navigate('/');
   };
 
-  /* ── Sidebar top logo/wordmark area (admin vs student) ── */
   const sidebarLogo = (
     <div className="px-4 pt-5 pb-4 border-b border-slate-200/80">
       <Link
@@ -190,7 +189,6 @@ export default function Sidebar({
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200 w-72 select-none">
-      {/* ── Logo / Wordmark ── */}
       <div className="px-4 pt-5 pb-4 border-b border-slate-200/80">
         <div className="flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group min-w-0">

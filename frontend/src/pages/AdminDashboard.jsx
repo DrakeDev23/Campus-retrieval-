@@ -107,7 +107,6 @@ export default function AdminDashboard({ defaultTab }) {
   const rejectedCount = claims.filter((c) => c.status === 'Rejected').length;
   const needsInfoCount = claims.filter((c) => c.status === 'Needs More Info').length;
 
-  /* ── Stat card definitions (layout-only, same data bindings) ── */
   const statCards = [
     {
       label: 'Total Claims',
@@ -203,7 +202,6 @@ export default function AdminDashboard({ defaultTab }) {
           {activeTab === 'admin-claims' && (
             <div className="space-y-6">
 
-              {/* ── Page heading ── */}
               <div>
                 <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 mb-2">
                   <span>Security Officer Verification Terminal</span>
@@ -216,7 +214,6 @@ export default function AdminDashboard({ defaultTab }) {
                 </p>
               </div>
 
-              {/* ── Stat cards row ── */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 {statCards.map((card) => (
                   <div
@@ -233,7 +230,6 @@ export default function AdminDashboard({ defaultTab }) {
                 ))}
               </div>
 
-              {/* ── Filter + search bar ── */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-5 py-4">
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -293,7 +289,6 @@ export default function AdminDashboard({ defaultTab }) {
                 </div>
               </div>
 
-              {/* ── Claims table ── */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
@@ -412,7 +407,6 @@ export default function AdminDashboard({ defaultTab }) {
                   </table>
                 </div>
 
-                {/* Table footer with result count */}
                 {!claimsLoading && filteredClaims.length > 0 && (
                   <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between">
                     <span className="text-[11px] text-slate-500 font-medium">

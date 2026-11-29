@@ -1,6 +1,3 @@
-// TODO(backend): validate passCode server-side only, never trust the client
-// TODO(backend): rate limiting in FastAPI
-// TODO(backend): store only hashes of passCode and PIN
 
 import { readClaimsStore, writeClaimsStore, generatePassCode, formatValidityWindow } from './claimsService.js';
 import { readItemsStore, writeItemsStore } from './foundItemsService.js';
@@ -128,13 +125,6 @@ export async function advanceClaimStage(claimId, actingUser) {
   return updatedClaim;
 }
 
-/**
- * Approve claim for item retrieval (Stage 5).
- * Generates a 6-digit locker PIN and a separate cryptographically secure passCode.
- * 
- * TODO(backend): validate passCode server-side only, never trust the client
- * TODO(backend): store only hashes of passCode and PIN
- */
 export async function approveClaim(claimId, actingUser) {
   await delay(400);
   ensureAdmin(actingUser);
@@ -441,19 +431,6 @@ export async function deleteFoundItem(itemId, actingUser) {
   return true;
 }
 
-/**
- * Verify a student's retrieval pass.
- *
- * Rules:
- * 1. Match passCode (or Claim ID + PIN) FIRST.
- * 2. Only after a match, report Expired / Already used / Wrong status.
- * 3. Wrong claim ID and wrong code both return the same generic "Invalid".
- * 4. Manual entry is always Claim ID + 6-digit PIN. A PIN alone is never accepted.
- *
- * TODO(backend): validate passCode server-side only, never trust the client
- * TODO(backend): rate limiting in FastAPI
- * TODO(backend): store only hashes of passCode and PIN
- */
 export async function verifyPass(input, actingUser) {
   await delay(300);
   ensureAdmin(actingUser);
@@ -474,7 +451,6 @@ export async function verifyPass(input, actingUser) {
     isManualEntry = Boolean(input.isManual || (claimId && pin && !passCode));
   } else if (typeof input === 'string') {
     const raw = input.trim();
-    // Cap input length for security
     if (raw.length > 500) {
       return { valid: false, result: 'Invalid', message: 'Input exceeds maximum allowed length.' };
     }
@@ -488,7 +464,6 @@ export async function verifyPass(input, actingUser) {
         }
       }
     } catch {
-      // Non-JSON string
     }
 
     if (!claimId && !passCode) {
@@ -496,7 +471,6 @@ export async function verifyPass(input, actingUser) {
     }
   }
 
-  // Rule: Manual entry is ALWAYS Claim ID + 6-digit PIN. A PIN alone is never accepted.
   if (isManualEntry || pin) {
     if (!claimId || !pin) {
       return {
@@ -514,8 +488,6 @@ export async function verifyPass(input, actingUser) {
       c.referenceNo.toLowerCase() === claimId.toLowerCase()
   );
 
-  // Match the passCode (or Claim ID + PIN) FIRST
-  // Wrong claim ID and wrong code both return the same generic "Invalid"
   if (!claim) {
     return { valid: false, result: 'Invalid', message: 'Invalid retrieval pass or credentials.' };
   }
@@ -537,8 +509,6 @@ export async function verifyPass(input, actingUser) {
     return { valid: false, result: 'Invalid', message: 'Invalid retrieval pass or credentials.' };
   }
 
-  // ONLY AFTER a match report Expired / Already used / Wrong status
-  // 1. Already used?
   if (claim.passUsedAt || claim.currentStage === 6) {
     return {
       valid: false,
@@ -548,7 +518,6 @@ export async function verifyPass(input, actingUser) {
     };
   }
 
-  // 2. Wrong status? (Must be Stage 5: Ready for Retrieval)
   if (claim.currentStage !== 5) {
     return {
       valid: false,
@@ -558,7 +527,6 @@ export async function verifyPass(input, actingUser) {
     };
   }
 
-  // 3. Expired?
   const expiresAt = claim.passExpiresAt || claim.pickupPass?.expiresAt;
   if (expiresAt && new Date(expiresAt).getTime() < Date.now()) {
     return {
@@ -577,21 +545,6 @@ export async function verifyPass(input, actingUser) {
   };
 }
 
-/**
- * Confirm item handover and finalize case to Stage 6 (Successfully Retrieved).
- * 
- * Rules:
- * - Re-verifies everything itself (match, status, expiry, passUsedAt) with a fresh read from storage.
- * - Is a no-op if already used.
- * - Requires physical school ID verification checkbox confirmation.
- * - Closes other active claims on the same item.
- * - Sets item status in custody to Returned.
- * - Generates official retrieval receipt and deep-links notification to student.
- * 
- * TODO(backend): validate passCode server-side only, never trust the client
- * TODO(backend): rate limiting in FastAPI
- * TODO(backend): store only hashes of passCode and PIN
- */
 export async function confirmHandover(claimId, actingUser, options = {}) {
   await delay(350);
   ensureAdmin(actingUser);
@@ -604,7 +557,6 @@ export async function confirmHandover(claimId, actingUser, options = {}) {
 
   const claim = claims[claimIndex];
 
-  // Fresh read verification: No-op if already used
   if (claim.passUsedAt || claim.currentStage === 6) {
     return {
       success: true,
@@ -661,7 +613,6 @@ export async function confirmHandover(claimId, actingUser, options = {}) {
 
   claims[claimIndex] = updatedClaim;
 
-  // On handover, close or flag other active claims on the same item
   claims.forEach((otherClaim, idx) => {
     if (idx === claimIndex) return;
     const sameItem =
@@ -688,7 +639,6 @@ export async function confirmHandover(claimId, actingUser, options = {}) {
 
   writeClaimsStore(claims);
 
-  // Update item custody status to Returned
   const items = readItemsStore();
   const itemIndex = items.findIndex(
     (i) => (claim.itemId && i.id === claim.itemId) || i.title.toLowerCase() === claim.itemName?.toLowerCase()
@@ -702,7 +652,6 @@ export async function confirmHandover(claimId, actingUser, options = {}) {
     writeItemsStore(items);
   }
 
-  // Send student notification deep-linking to the claim
   pushNotification({
     title: 'Item Handover Complete! Retrieval Receipt Issued',
     message: `Your claim ${claim.referenceNo} for "${claim.itemName}" has been successfully completed. Your digital retrieval receipt #${receiptNo} is now ready.`,
