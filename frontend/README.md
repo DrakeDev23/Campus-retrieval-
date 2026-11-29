@@ -14,40 +14,58 @@ This directory contains the ReactJS frontend single-page application (SPA) for t
 
 ## Application Structure
 
+The app is built against the contract in `docs/api-design.md`. New code lives in:
+
 ```text
-frontend/
-├── index.html
-├── package.json
-├── postcss.config.js
-├── tailwind.config.js
-├── vercel.json         # SPA rewrite rule for Vercel deployments
-├── vite.config.js
-├── public/
-│   └── _redirects      # SPA fallback rule for Netlify-style static hosts
-└── src/
-    ├── App.jsx            # Application root component with route definitions
-    ├── index.css          # Tailwind CSS directives
-    ├── main.jsx           # Entry point with QueryClient and BrowserRouter
-    ├── components/
-    │   ├── common/        # Shared UI (Breadcrumb, ItemCard)
-    │   ├── layout/         # Persistent app shell (Layout, ScrollToTop)
-    │   └── landingPage/   # Home page sections (Navbar, Hero, Footer, ...)
-    └── pages/              # Route-level pages (Browse Found Items, How It Works, 404)
+src/
+├── main.jsx                 # QueryClient, router, identity and current-user providers
+├── App.jsx                  # Route map (public, any role, student, administrator)
+├── config/env.js            # Only place that reads import.meta.env
+├── constants/enums.js       # Every role/status/decision value (api-design.md §5, §7.3, §15)
+├── api/
+│   ├── index.js             # apiClient singleton; picks real fetch or mock transport
+│   ├── client.js            # Bearer token, JSON/multipart, ApiError on non-2xx
+│   ├── errors.js            # §9.1 error envelope -> ApiError
+│   ├── queryKeys.js         # TanStack Query keys
+│   ├── services/            # One module per API group, endpoints exactly as in §6
+│   ├── transport/           # fetchTransport.js (real backend)
+│   └── mock/                # Mock adapter: router, seeded db, handlers per API group
+├── auth/                    # Clerk / mock identity, GET /auth/me, route guards
+├── routes/                  # Frontend paths and per-role navigation
+├── components/app/          # App and public layouts, dev toolbar
+├── components/feedback/     # Loading, empty and error (401/403/404/...) states
+└── features/                # Pages grouped by feature
 ```
+
+The older prototype files in `src/pages`, `src/services`, `src/context` and
+`src/components/{dashboard,admin,auth,common}` are no longer routed.
+
+## Environment
+
+Copy `.env.example` to `.env`.
+
+| Variable | Effect |
+|---|---|
+| `VITE_USE_MOCKS=true` | All `/api/v1` calls are served by the in-browser mock adapter. With no Clerk key, the sign-in page offers seeded student and administrator accounts. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Enables Clerk sign-in. Works with mocks on or off. |
+| `VITE_API_BASE_URL` | Real API base path, default `/api/v1`. |
+
+Roles always come from `GET /api/v1/auth/me`, never from Clerk metadata.
+Mock code is excluded from builds with `VITE_USE_MOCKS` off.
 
 ## Routing
 
-Client-side routing is handled by React Router. The navbar and footer render
-inside a shared `Layout` so they stay sticky and persistent across every
-route, and the active nav item is highlighted automatically based on the
-current URL via `NavLink`.
+| Path | Access | Page |
+|---|---|---|
+| `/` | Public | Home |
+| `/how-it-works` | Public | How It Works |
+| `/login/*`, `/register/*` | Public | Clerk sign-in / sign-up (mock account picker in mock mode) |
+| `/app` | Signed in | Redirects to the role's home |
+| `/dashboard` | Student | Student home |
+| `/admin` | Administrator | Admin portal |
+| `*` | Public | 404 Not Found |
 
-| Path | Page |
-|---|---|
-| `/` | Home |
-| `/browse-found-items` | Browse Found Items |
-| `/how-it-works` | How It Works |
-| `*` | 404 Not Found |
+A signed-in user who opens a page for another role sees a 403 page.
 
 Because this is a single-page app, direct URL access and page refreshes on
 routes other than `/` need a server-side fallback that always serves

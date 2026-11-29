@@ -1,0 +1,59 @@
+import React from 'react';
+import { Link, NavLink, Outlet } from 'react-router-dom';
+import Footer from '../landingPage/Footer';
+import ScrollToTop from '../layout/ScrollToTop';
+import { SESSION_STATUS, useCurrentUser } from '../../auth/CurrentUserProvider';
+import { ROUTES } from '../../routes/paths';
+import Brand from './Brand';
+
+const linkClass = ({ isActive }) =>
+  [
+    'px-4 py-2 rounded-full text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+    isActive ? 'font-semibold text-blue-700 bg-blue-50' : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50',
+  ].join(' ');
+
+export default function PublicLayout() {
+  const { status, signOut } = useCurrentUser();
+  const signedIn = status === SESSION_STATUS.READY;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+      <ScrollToTop />
+      <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <Link to={ROUTES.home} className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Brand />
+          </Link>
+          <nav aria-label="Main" className="hidden md:flex items-center gap-1">
+            <NavLink to={ROUTES.home} end className={linkClass}>
+              Home
+            </NavLink>
+            <NavLink to={ROUTES.howItWorks} className={linkClass}>
+              How It Works
+            </NavLink>
+          </nav>
+          <div className="flex items-center gap-2">
+            {signedIn ? (
+              <>
+                <Link to={ROUTES.appHome} className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">
+                  My dashboard
+                </Link>
+                <button type="button" onClick={signOut} className="px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700">
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <Link to={ROUTES.signIn} className="px-4 py-2 text-xs font-semibold text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg">
+                Sign in
+              </Link>
+            )}
+          </div>
+        </div>
+      </header>
+      <main className="flex-1">
+        <Outlet />
+      </main>
+      <Footer />
+    </div>
+  );
+}

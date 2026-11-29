@@ -1,8 +1,5 @@
 import { INITIAL_CLAIMS_LIST } from '../components/dashboard/mockData.js';
 
-// TODO(backend): validate passCode server-side only, never trust the client
-// TODO(backend): store only hashes of passCode and PIN
-// TODO(backend): rate limiting in FastAPI
 
 const CLAIMS_STORAGE_KEY = 'itemfinder_claims_v1';
 const ARTIFICIAL_DELAY_MS = 350;
@@ -13,11 +10,6 @@ function delay(ms = ARTIFICIAL_DELAY_MS) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Generate a cryptographically random, URL-safe passCode (24 characters).
- * Uses crypto.getRandomValues with a pseudo-random fallback.
- * Never stores or encodes the plain PIN.
- */
 export function generatePassCode() {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   let result = '';
@@ -54,9 +46,6 @@ export function formatDateTime(date = new Date()) {
   return `${dateStr} • ${timeStr}`;
 }
 
-/**
- * Single source of truth formatter for validity window from passExpiresAt ISO string.
- */
 export function formatValidityWindow(isoExpiryString) {
   if (!isoExpiryString) return 'Valid for 7 days';
   try {
@@ -70,10 +59,6 @@ export function formatValidityWindow(isoExpiryString) {
   }
 }
 
-/**
- * Runs migration on claim objects to guarantee Stage 5 claims have passCode and passExpiresAt,
- * without wiping existing local storage data.
- */
 function migrateClaims(claims) {
   if (!Array.isArray(claims)) return claims;
   let hasChanges = false;
@@ -91,7 +76,6 @@ function migrateClaims(claims) {
       }
 
       if (!passExpiresAt) {
-        // Default validity: 7 days from now
         passExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
         hasChanges = true;
       }
@@ -264,10 +248,6 @@ export async function submitClaim({
   return newClaim;
 }
 
-/**
- * Loads a claim only through the owner-filtered claims query and verifies owner comparison.
- * TODO(backend): validate passCode server-side only, never trust the client
- */
 export async function getClaimForStudent(claimId, user) {
   await delay(200);
   if (!claimId || !user) return null;

@@ -21,13 +21,10 @@ import {
   RotateCw,
 } from '../components/dashboard/icons';
 
-// TODO(backend): validate passCode server-side only, never trust the client
-// TODO(backend): rate limiting in FastAPI
-// TODO(backend): store only hashes of passCode and PIN
 
 const LOCKOUT_STORAGE_KEY = 'itemfinder_pass_lockout_v1';
 const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 30 * 1000; // 30 seconds
+const LOCKOUT_DURATION_MS = 30 * 1000;
 
 function getLockoutState() {
   try {
@@ -66,18 +63,15 @@ export default function AdminVerifyPassPage() {
   const { user } = useCurrentUser();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [activeMode, setActiveMode] = useState('qr'); // 'qr' | 'manual'
+  const [activeMode, setActiveMode] = useState('qr');
 
-  // Input states
   const [qrText, setQrText] = useState('');
   const [manualClaimId, setManualClaimId] = useState('');
   const [manualPin, setManualPin] = useState('');
 
-  // Lockout states
   const [lockoutUntil, setLockoutUntil] = useState(() => getLockoutState().lockoutUntil);
   const [remainingLockoutSeconds, setRemainingLockoutSeconds] = useState(0);
 
-  // Result and Handover states
   const [verifyResult, setVerifyResult] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [schoolIdVerified, setSchoolIdVerified] = useState(false);
@@ -86,7 +80,6 @@ export default function AdminVerifyPassPage() {
 
   const resultContainerRef = useRef(null);
 
-  // Header notifications queries
   const { data: messageUnreadCounts } = useQuery({
     queryKey: ['messages', 'unread', user?.role],
     queryFn: () => getUnreadCounts(user),
@@ -100,7 +93,6 @@ export default function AdminVerifyPassPage() {
     enabled: Boolean(user?.role === 'admin'),
   });
 
-  // Lockout countdown timer
   useEffect(() => {
     const updateCountdown = () => {
       const now = Date.now();
@@ -118,14 +110,12 @@ export default function AdminVerifyPassPage() {
 
   const isLocked = remainingLockoutSeconds > 0;
 
-  // Record a failed attempt
   const handleFailedAttempt = () => {
     const current = getLockoutState();
     const newCount = current.failedCount + 1;
     let newLockoutUntil = current.lockoutUntil;
 
     if (newCount >= MAX_FAILED_ATTEMPTS) {
-      // TODO(backend): rate limiting in FastAPI
       newLockoutUntil = Date.now() + LOCKOUT_DURATION_MS;
       setLockoutUntil(newLockoutUntil);
       setToast({
@@ -138,14 +128,12 @@ export default function AdminVerifyPassPage() {
     setLockoutState(newCount, newLockoutUntil);
   };
 
-  // Reset lockout on success
   const handleSuccessReset = () => {
     setLockoutState(0, 0);
     setLockoutUntil(0);
     setRemainingLockoutSeconds(0);
   };
 
-  // Handle Verify Pass submit
   const handleVerify = async (e) => {
     if (e) e.preventDefault();
     if (isLocked || isVerifying) return;
@@ -165,7 +153,6 @@ export default function AdminVerifyPassPage() {
         return;
       }
 
-      // Try/catch JSON parse & shape validation
       try {
         const parsed = JSON.parse(trimmed);
         if (!parsed || typeof parsed !== 'object' || !parsed.claimId || !parsed.passCode) {
@@ -192,7 +179,6 @@ export default function AdminVerifyPassPage() {
         return;
       }
     } else {
-      // Manual entry: always Claim ID + 6-digit PIN
       const cleanClaimId = manualClaimId.trim();
       const cleanPin = manualPin.trim();
 
@@ -245,7 +231,6 @@ export default function AdminVerifyPassPage() {
     }
   };
 
-  // Handover mutation
   const handoverMutation = useMutation({
     mutationFn: async () => {
       if (!verifyResult?.claim?.id) throw new Error('No verified claim selected.');
@@ -283,7 +268,6 @@ export default function AdminVerifyPassPage() {
     },
   });
 
-  // Fast demo helpers for quick testing
   const loadDemoActive = () => {
     setActiveMode('qr');
     setQrText(
@@ -341,7 +325,6 @@ export default function AdminVerifyPassPage() {
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-5xl w-full mx-auto space-y-6">
-          {/* Header Title Banner */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <span className="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
@@ -357,7 +340,6 @@ export default function AdminVerifyPassPage() {
               </div>
             </div>
 
-            {/* Quick Demo Preloads */}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -386,7 +368,6 @@ export default function AdminVerifyPassPage() {
             </div>
           </div>
 
-          {/* Rate-limit lockout alert */}
           {isLocked && (
             <div
               role="alert"
@@ -403,9 +384,7 @@ export default function AdminVerifyPassPage() {
             </div>
           )}
 
-          {/* Verification Input Card */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-            {/* Mode Tabs */}
             <div className="flex border-b border-slate-200 bg-slate-50/70 p-2 gap-2">
               <button
                 type="button"
@@ -439,7 +418,6 @@ export default function AdminVerifyPassPage() {
               </button>
             </div>
 
-            {/* Input Form */}
             <form onSubmit={handleVerify} className="p-6 space-y-4">
               {activeMode === 'qr' ? (
                 <div>
@@ -521,7 +499,6 @@ export default function AdminVerifyPassPage() {
             </form>
           </div>
 
-          {/* Result Presentation Section */}
           <div
             ref={resultContainerRef}
             aria-live="polite"
@@ -542,7 +519,6 @@ export default function AdminVerifyPassPage() {
                     : 'bg-rose-50/90 border-rose-300 text-rose-950'
                 }`}
               >
-                {/* Status Badge & Header */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-black/10">
                   <div className="flex items-center gap-3">
                     <span
@@ -597,10 +573,8 @@ export default function AdminVerifyPassPage() {
                   )}
                 </div>
 
-                {/* When Valid: Show Claim Summary & Handover Authorization */}
                 {verifyResult.valid && verifyResult.claim && (
                   <div className="pt-5 space-y-5">
-                    {/* Summary Details Grid */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                       <div className="p-3.5 bg-white/80 rounded-xl border border-emerald-200/80">
                         <span className="text-slate-400 font-medium block text-[11px]">Item Title</span>
@@ -639,7 +613,6 @@ export default function AdminVerifyPassPage() {
                       </div>
                     </div>
 
-                    {/* Ownership Proof Record */}
                     {verifyResult.claim.submittedProof && (
                       <div className="p-3.5 bg-white/80 rounded-xl border border-emerald-200/80 text-xs">
                         <span className="text-slate-400 font-medium block text-[11px] mb-1">
@@ -651,7 +624,6 @@ export default function AdminVerifyPassPage() {
                       </div>
                     )}
 
-                    {/* Mandatory Physical School ID Verification Banner */}
                     <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-slate-800 text-xs space-y-3">
                       <div className="flex items-center gap-2">
                         <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0" />
@@ -676,7 +648,6 @@ export default function AdminVerifyPassPage() {
                       </label>
                     </div>
 
-                    {/* Confirm Handover Button */}
                     <div className="flex justify-end pt-2">
                       <button
                         type="button"
@@ -700,7 +671,6 @@ export default function AdminVerifyPassPage() {
                   </div>
                 )}
 
-                {/* Handover Completed State (Receipt Display) */}
                 {verifyResult.result === 'Handover Completed' && verifyResult.receipt && (
                   <div className="pt-4 space-y-4 text-xs">
                     <div className="p-4 bg-white rounded-xl border border-emerald-300 text-slate-800 space-y-2">

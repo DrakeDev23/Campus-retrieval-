@@ -1,81 +1,41 @@
 import React from 'react';
-import { Routes, Route } from 'react-router-dom';
-import Layout from './components/layout/Layout';
-import LandingPage from './components/landingPage';
-import BrowseFoundItemsPage from './pages/BrowseFoundItemsPage';
+import { Route, Routes } from 'react-router-dom';
+import { ROLE } from './constants/enums';
+import { ROUTES } from './routes/paths';
+import { RequireAuth, RequireRole, RoleHomeRedirect } from './auth/guards';
+import PublicLayout from './components/app/PublicLayout';
+import AppLayout from './components/app/AppLayout';
+import HomePage from './features/home/HomePage';
 import HowItWorksPage from './pages/HowItWorksPage';
 import NotFoundPage from './pages/NotFoundPage';
-import AuthPage from './pages/AuthPage';
-import StudentDashboard from './pages/StudentDashboard';
-import AdminDashboard from './pages/AdminDashboard';
-import AdminClaimReviewPage from './pages/AdminClaimReviewPage';
-import RetrievalPassPage from './pages/RetrievalPassPage';
-import AdminVerifyPassPage from './pages/AdminVerifyPassPage';
-import ProtectedRoute from './components/auth/ProtectedRoute';
-import { AuthProvider } from './context/AuthContext';
+import SignInPage from './features/auth/SignInPage';
+import SignUpPage from './features/auth/SignUpPage';
+import StudentHomePage from './features/home/StudentHomePage';
+import AdminHomePage from './features/admin/AdminHomePage';
 
 export default function App() {
   return (
-    <AuthProvider>
-      <Routes>
-        <Route path="/auth" element={<AuthPage />} />
-        <Route path="/login" element={<AuthPage initialMode="login" />} />
-        <Route path="/register" element={<AuthPage initialMode="register" />} />
-        <Route
-          path="/dashboard/claims/:claimId/pass"
-          element={
-            <ProtectedRoute allowedRoles={['student', 'admin']}>
-              <RetrievalPassPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/dashboard"
-          element={
-            <ProtectedRoute allowedRoles={['student']}>
-              <StudentDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute allowedRoles={['admin']}>
-              <AdminDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/verify-pass"
-          element={
-            <ProtectedRoute allowedRoles={['admin']}>
-              <AdminVerifyPassPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/catalog"
-          element={
-            <ProtectedRoute allowedRoles={['admin']}>
-              <AdminDashboard defaultTab="admin-browse" />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/claims/:claimId"
-          element={
-            <ProtectedRoute allowedRoles={['admin']}>
-              <AdminClaimReviewPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route element={<Layout />}>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/browse-found-items" element={<BrowseFoundItemsPage />} />
-          <Route path="/how-it-works" element={<HowItWorksPage />} />
-          <Route path="*" element={<NotFoundPage />} />
+    <Routes>
+      <Route path={`${ROUTES.signIn}/*`} element={<SignInPage />} />
+      <Route path={`${ROUTES.signUp}/*`} element={<SignUpPage />} />
+
+      <Route element={<RequireAuth />}>
+        <Route path={ROUTES.appHome} element={<RoleHomeRedirect />} />
+        <Route element={<AppLayout />}>
+          <Route element={<RequireRole roles={[ROLE.STUDENT]} />}>
+            <Route path={ROUTES.studentHome} element={<StudentHomePage />} />
+          </Route>
+          <Route element={<RequireRole roles={[ROLE.ADMINISTRATOR]} />}>
+            <Route path={ROUTES.adminHome} element={<AdminHomePage />} />
+          </Route>
         </Route>
-      </Routes>
-    </AuthProvider>
+      </Route>
+
+      <Route element={<PublicLayout />}>
+        <Route path={ROUTES.home} element={<HomePage />} />
+        <Route path={ROUTES.howItWorks} element={<HowItWorksPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }

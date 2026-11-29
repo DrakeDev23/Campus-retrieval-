@@ -17,23 +17,18 @@ import {
   CheckCircle2,
 } from '../components/dashboard/icons';
 
-// TODO(backend): validate passCode server-side only, never trust the client
-// TODO(backend): rate limiting in FastAPI
-// TODO(backend): store only hashes of passCode and PIN
 
 export default function RetrievalPassPage() {
   const { claimId } = useParams();
   const navigate = useNavigate();
   const { user, isLoading: authLoading } = useCurrentUser();
 
-  // Redirect admins to /admin
   useEffect(() => {
     if (!authLoading && user?.role === 'admin') {
       navigate('/admin', { replace: true });
     }
   }, [user, authLoading, navigate]);
 
-  // Load claim only through owner-filtered claims query
   const {
     data: claim,
     isLoading: claimLoading,
@@ -70,7 +65,6 @@ export default function RetrievalPassPage() {
     );
   }
 
-  // Generic "Pass not available" for missing, not-owned, or non-approved (Stage < 5) claims
   const isMissingOrRestricted = !claim || isError || claim.currentStage < 5;
 
   if (isMissingOrRestricted) {
@@ -95,7 +89,6 @@ export default function RetrievalPassPage() {
     );
   }
 
-  // After handover: pass page shows "Pass already used" with no QR
   const isAlreadyUsed = Boolean(claim.passUsedAt || claim.currentStage === 6);
 
   if (isAlreadyUsed) {
@@ -147,7 +140,6 @@ export default function RetrievalPassPage() {
     );
   }
 
-  // Check validity
   const isExpired = claim.passExpiresAt
     ? new Date(claim.passExpiresAt).getTime() < Date.now()
     : false;
@@ -181,7 +173,6 @@ export default function RetrievalPassPage() {
         }
       `}</style>
 
-      {/* Top navigation actions (Hidden when printed) */}
       <div className="max-w-2xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-3 no-print">
         <Link
           to={`/dashboard?tab=claims-tracking&claimId=${claim.id}`}
@@ -212,9 +203,7 @@ export default function RetrievalPassPage() {
         </div>
       </div>
 
-      {/* The Printable Pass Document Card */}
       <div className="max-w-2xl mx-auto bg-white rounded-3xl shadow-xl border border-slate-200/90 overflow-hidden printable-card">
-        {/* Header Header Banner */}
         <div className="bg-slate-900 text-white p-6 sm:p-7 border-b border-slate-800">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -242,9 +231,7 @@ export default function RetrievalPassPage() {
           </div>
         </div>
 
-        {/* Content Body */}
         <div className="p-6 sm:p-8 space-y-6">
-          {/* Item & Student Info Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-6 border-b border-slate-100">
             <div className="space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -275,7 +262,6 @@ export default function RetrievalPassPage() {
             </div>
           </div>
 
-          {/* QR Code and PIN Presentation Block */}
           {isExpired ? (
             <div className="p-6 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-center">
               <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto mb-2" />
@@ -286,7 +272,6 @@ export default function RetrievalPassPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center bg-gradient-to-br from-slate-50 to-blue-50/40 p-6 rounded-2xl border border-slate-200">
-              {/* QR Section with White Quiet-Zone Margin */}
               <div className="flex flex-col items-center justify-center text-center">
                 <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-200">
                   <QRCodeCanvas
@@ -304,7 +289,6 @@ export default function RetrievalPassPage() {
                 </span>
               </div>
 
-              {/* PIN and Station Section */}
               <div className="space-y-4">
                 <div className="bg-white p-4 rounded-xl border border-slate-200 text-center">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
@@ -336,7 +320,6 @@ export default function RetrievalPassPage() {
             </div>
           )}
 
-          {/* Mandatory Instructions */}
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-300 text-amber-950 text-xs">
             <div className="flex items-start gap-2.5">
               <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
@@ -353,7 +336,6 @@ export default function RetrievalPassPage() {
             </div>
           </div>
 
-          {/* Footer Metadata */}
           <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between text-[10px] text-slate-400 gap-2">
             <span>Institutional Lost &amp; Found Retrieval System &bull; Campus Security</span>
             <span>Generated on {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
