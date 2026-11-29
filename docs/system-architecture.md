@@ -426,16 +426,8 @@ sequenceDiagram
 The QR code feature generates a non-sensitive reference for students whose claims have been approved.
 - Scope Clarification: In the initial MVP, physical item pickup is verified in person by an administrator via the administrative portal. Automated QR scanning and cryptographic redemption (`POST /api/v1/claims/redeem`) are explicitly deferred from the initial MVP release.
 - Security Constraint: Possession of a QR code alone does not constitute proof of ownership; staff must verify student identity against the claim record.
-    Backend->>DB: Retrieve verified claim or item reference
-    Backend->>Backend: Validate claim state and generate non-sensitive reference
-    Backend-->>Frontend: Return QR payload or image
-    Frontend-->>User: Display QR code
-```
-
-The QR code feature generates a non-sensitive reference for students whose claims have been approved.
 - The backend verifies that the claim state is `approved` and that the requester is the authorized claimant or an administrator before generating the reference.
 - The reference does not expose raw database primary keys or sensitive user data.
-- Possession of the QR code alone does not establish ownership; physical identity verification by an administrator remains mandatory.
 - Full automated QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP; physical handover is confirmed by administrators directly in the web portal.
 
 ---
