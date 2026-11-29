@@ -37,6 +37,9 @@ To build a product that genuinely serves our campus community, we design for thr
   * Digital retrieval pass with countdown timer and counter PIN for fast, dignified pickup at security desks.
 
 ### 2.2 Persona 2: The Busy Professor / Faculty Member ("Prof. Santos")
+
+> **Not in MVP:** The `faculty` role, department custody routing, and proxy pickup delegation described for this persona are Phase 2 roadmap items. The current MVP architecture (`system-architecture.md`, `database-design.md`, `api-design.md`, `security-design.md`) defines only two roles, `student` and `administrator`, and has no `department` or proxy/delegation fields. See §9 for the full reconciliation note.
+
 * **Context:** Teaches consecutive 50-minute lectures in different auditoriums; manages sensitive academic materials (curriculum notes, exam memory sticks, grading rubrics, master door keys).
 * **Pain Points:**
   * **Classroom Sweeps:** Constantly finds laptops, notebooks, glasses, and phones left on student desks after dismissing a 100-person lecture.
@@ -141,6 +144,8 @@ Based on our user research and existing architecture, the product roadmap incorp
 ---
 
 ## 5. Developer Task Breakdown & Sprint Plan
+
+> **Not in MVP:** The tasks below include Phase 2 roadmap features not defined in the current MVP architecture: the `faculty` role (DEV-101), department custody routing and proxy pickup delegation (DEV-102, DEV-106), the 6-stage claim lifecycle (DEV-105, DEV-106, DEV-108, used in place of the MVP's `claim_status` enum of `pending_review`/`approved`/`rejected`/`closed`/`withdrawn`), and client-side QR pass verification (DEV-108, see §9 — the MVP backend defers automated QR redemption and confirms handover manually by an administrator). These are documented for roadmap continuity and must not be treated as current backend contract.
 
 This section provides actionable, technical user stories and tasks for the engineering team. Each item includes user stories, technical implementation scope, acceptance criteria, and edge cases.
 

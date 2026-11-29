@@ -179,7 +179,7 @@ Establish core routing, API clients, application skeletons, and central error ha
 
 #### 5.10 Tasks and Subtasks
 - Create FastAPI application skeleton with CORS configuration and standard exception handlers.
-- Establish modular router layout: `/auth`, `/users`, `/reports`, `/items`, `/claims`, `/messages`, `/photos`, `/admin`.
+- Establish modular router layout: `auth`, `users`, `items`, `reports`, `claims`, `claim_messages`, `photos`, `qr_codes` (per `api-design.md` §12).
 - Set up React Router DOM routes for public, student, and administrator flows.
 - Create TanStack Query API client with central Axios/Fetch wrapper and Bearer token injection.
 - Implement standardized API error response schemas (`detail`, `code`, `timestamp`).
@@ -221,7 +221,7 @@ Implement the PostgreSQL relational data model on Neon using SQLAlchemy ORM, inc
   - `item_reports` (`report_type`, `report_status`, `user_id`, `item_id`)
   - `items` (`item_status`, `category`, `location`, `storage_location`, `created_by_admin_id`)
   - `item_photos` (`file_path`, `report_id`, `item_id`, `is_primary`, `deleted_at`)
-  - `claims` (`item_id`, `claimant_id`, `claim_status`, `review_note`)
+  - `claims` (`item_id`, `claimant_user_id`, `claim_status`, `review_note`)
   - `claim_status_history` (`claim_id`, `changed_by_user_id`, `old_status`, `new_status`, `note`)
   - `claim_messages` (`claim_id`, `sender_id`, `message_text`)
 - Implement constraints:
@@ -230,7 +230,7 @@ Implement the PostgreSQL relational data model on Neon using SQLAlchemy ORM, inc
   - `chk_report_status`: enum validation
   - `chk_item_status`: enum validation
 - Implement partial unique indexes:
-  - `uq_active_claim_per_user` on `claims(item_id, claimant_id)` where `claim_status IN ('pending', 'under_review')`
+  - `uq_active_claim_per_user` on `claims(item_id, claimant_user_id)` where `claim_status IN ('pending_review', 'approved')`
   - `uq_item_primary_photo` on `item_photos(item_id)` where `is_primary = TRUE`
   - `uq_report_primary_photo` on `item_photos(report_id)` where `is_primary = TRUE`
 - Initialize Alembic migration environment and generate baseline migration script.
@@ -483,7 +483,7 @@ Implement item catalog search and filtering with strict authorization-level visi
 Implement claim submission, review, and concurrency-safe approval with pessimistic locking and BOLA/IDOR protection.
 
 #### 5.58 Scope
-- Student claim submission (`POST /api/v1/items/{item_id}/claims`)
+- Student claim submission (`POST /api/v1/claims`)
 - Student personal claims list (`GET /api/v1/users/me/claims`)
 - Claim detail access with ownership check (`GET /api/v1/claims/{id}`)
 - Claim withdrawal (`PATCH /api/v1/claims/{id}/withdraw`)
@@ -493,10 +493,10 @@ Implement claim submission, review, and concurrency-safe approval with pessimist
 - Separation of internal staff notes from student responses
 
 #### 5.59 Tasks and Subtasks
-- Implement `POST /api/v1/items/{item_id}/claims`:
+- Implement `POST /api/v1/claims`:
   - Validate target item has `item_status = 'active'`.
   - Validate student does not already have an active claim on this item (enforced by DB partial unique index `uq_active_claim_per_user`).
-  - Persist claim with `claim_status = 'pending'`.
+  - Persist claim with `claim_status = 'pending_review'`.
 - Implement `GET /api/v1/items/{item_id}/claims`:
   - Enforce `require_admin` dependency. Reject student requests with HTTP 403 Forbidden to prevent student-to-student claim inspection.
 - Implement `GET /api/v1/claims/{id}`:
@@ -511,7 +511,7 @@ Implement claim submission, review, and concurrency-safe approval with pessimist
     - If decision is `approved`:
       - Update target claim `claim_status = 'approved'`.
       - Update item `item_status = 'claimed'`.
-      - Atomically update all other pending/under_review claims on this item to `rejected` with automated audit note: `"Automatically rejected due to competing claim approval"`.
+      - Atomically update all other pending_review claims on this item to `rejected` with automated audit note: `"Automatically rejected due to competing claim approval"`.
       - Record entries in `claim_status_history`.
 
 #### 5.60 Dependencies
@@ -662,7 +662,7 @@ Build frontend administrative moderation interfaces and connect them to backend 
 - Implement report review screen displaying submitted photos and approval controls.
 - Implement claim management screen displaying competing claims and review history.
 - Implement item creation screen for direct desk drop-offs.
-- Integrate all admin actions with corresponding `/api/v1/admin/*` endpoints.
+- Integrate all admin actions with the existing report-review, claim-review, and item-management endpoints (`/api/v1/reports/{id}/review`, `/api/v1/claims/{id}/review`, `/api/v1/items`); there is no separate `/api/v1/admin/*` route group.
 
 #### 5.88 Dependencies
 - Phase 4: Authentication and authorization.
