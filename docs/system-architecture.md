@@ -24,7 +24,7 @@ Email Service]
 
 ## 1. Overview and Purpose of the System
 
-The Item Finder / Campus Lost-and-Found Retrieval System is a proposed web-based platform for managing lost and found item records within a campus environment. The system supports the full item recovery workflow, from the initial report of a missing or found item to item matching, claim submission, verification, and communication. Students report missing or found belongings, search the item catalog, submit claims, and receive notifications. Administrators review reports, verify claims, manage item listings, and confirm claim outcomes.
+The Item Finder / Campus Lost-and-Found Retrieval System is a proposed web-based platform for managing lost and found item records within a campus environment. The system supports the full item recovery workflow, from the initial report of a missing or found item to item matching, claim submission, verification, and communication. Students report missing or found belongings, search the item catalog, submit claims, and receive notifications. Administrators review reports, verify claims, manage item listings, and confirm claim outcomes. In the MVP, notifications are delivered by email via Resend; an in-app notification inbox is a post-MVP enhancement.
 
 The system is designed as a layered client-server architecture in which the frontend interacts with a centralized backend through HTTP/REST APIs. The backend validates requests, enforces authorization, coordinates business logic, and persists records in PostgreSQL. Item photos are stored in AWS S3, and external services provide identity management and email delivery. This design separates concerns across the user interface, application logic, persistence layer, and external dependencies, which improves maintainability and supports future extension.
 
@@ -57,6 +57,8 @@ The system supports two primary user roles:
 
 - Students: Students register and log in, report found items, report missing belongings, search items, submit claims, receive notifications, and participate in private claim communication.
 - Administrators: Administrators log in, verify found-item reports, review claims, manage item listings, and verify claim results.
+
+Notifications to both roles are delivered by email via Resend in the MVP. An in-app notification inbox is a post-MVP enhancement and is not part of the MVP data model or API.
 
 The system distinguishes between these roles in both the user interface and the backend authorization model. Student-facing features are designed for item reporting and claim submission, while administrative features are reserved for moderation and verification workflows.
 
@@ -229,6 +231,8 @@ The QR Code Generation module generates non-sensitive QR-based references for ve
 | PostgreSQL (Neon) | Data | Structured relational persistence | Provides robust data storage for records and relationships |
 | AWS S3 | Data/Storage | Item photo storage | Provides scalable object storage for uploaded image files |
 | Resend | External Service | Email delivery | Enables externalized, reliable email notification delivery |
+| Docker | Development/Deployment | Containerization of the backend and frontend | Gives every developer and environment the same runtime; the non-container fallback is Python `venv` for the backend and `npm` for the frontend |
+| Docker Compose | Development/Deployment | Multi-container local orchestration | Starts the backend and frontend together with one command and shared `.env` configuration |
 
 ---
 

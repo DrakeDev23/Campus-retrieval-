@@ -572,6 +572,8 @@ This module manages item photo upload, validation, metadata persistence, S3 Pres
 #### Purpose
 This module coordinates outgoing email notifications via Resend in response to validated system events.
 
+In the MVP, notifications are delivered by email via Resend only. An in-app notification inbox is a post-MVP enhancement and adds no tables or endpoints to the MVP.
+
 #### Responsibilities
 - construct minimal, privacy-conscious notification payloads
 - call Resend from the backend asynchronously without blocking request handling

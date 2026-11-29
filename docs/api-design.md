@@ -241,6 +241,8 @@ The API is organized into modular router groups under `/api/v1`:
 
 The notification feature is implemented as a backend service integration rather than a public user-facing API. Resend is called by the backend after relevant events occur. No direct frontend endpoint is required for Resend communication.
 
+In the MVP, notifications are delivered by email via Resend only. An in-app notification inbox is a post-MVP enhancement; the MVP defines no notification endpoints.
+
 ---
 
 ## 7. Detailed Endpoint Specifications

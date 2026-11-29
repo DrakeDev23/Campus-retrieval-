@@ -62,6 +62,26 @@ The approved delivery sequence is:
 13. Administrative interface and integration (moderation dashboard, staff review)
 14. Testing and security validation (comprehensive security test suite, IDOR checks, race condition validation)
 15. Deployment and final verification
+16. Maintenance and improvement (problem and feedback review, fixes, regression re-testing)
+
+### 3.1 Development Methodology (Agile / Iterative)
+
+The project follows an Agile, iterative development methodology. Each implementation phase in Section 5 is delivered as an increment: the team builds the phase scope, runs the phase's testing requirements, and checks the related quality gate (Section 8) before moving on. At the end of each increment, the team reviews the result, records problems and feedback, and feeds them into the next increment. If a later phase exposes a gap in earlier work, the earlier work is revisited rather than deferred to the end of the project.
+
+The dependency order in this section still applies. Iteration happens within and between phases, but a phase does not start until the phases it depends on (Section 7) meet their completion criteria.
+
+### 3.2 Mapping of Development Stages to Documents and Phases
+
+The project's six development stages map to the project documents and implementation phases as follows. Planning and System Design are covered by the existing design documents and the documentation audit; they are not numbered implementation phases.
+
+| Stage | Covered By | Implementation Phase |
+|---|---|---|
+| Planning | `product-manager-specification.md` (product scope, personas, backlog), this implementation plan, `documentation-review.md` (audit of requirements and design decisions) | None (pre-implementation) |
+| System Design | `system-architecture.md`, `database-design.md`, `api-design.md`, `module-design.md`, `security-design.md`, validated by the `documentation-review.md` audit | None (pre-implementation) |
+| Development | Phase sections 5.1 to 5.91 | Phases 1 to 13 |
+| Testing | Per-phase testing requirements, quality gates (Section 8), and the full test and security validation phase | Phase 14 (with testing in every phase) |
+| Deployment | Deployment and final verification | Phase 15 |
+| Maintenance | Maintenance and improvement | Phase 16 |
 
 ---
 
@@ -90,9 +110,15 @@ The approved delivery sequence is:
 - Clerk for user identity and authentication
 - Resend for transactional email notifications
 
-### 4.5 Scope Boundaries
+### 4.5 Development Tooling
 
-This plan does not introduce additional frameworks, languages, or infrastructure beyond the established stack.
+- Docker for containerizing the backend and frontend
+- Docker Compose for running both services together in local development
+- Non-container fallback: Python `venv` for the backend and `npm` for the frontend
+
+### 4.6 Scope Boundaries
+
+This plan does not introduce additional frameworks, languages, or infrastructure beyond the established stack, plus Docker and Docker Compose for local development.
 
 ---
 
@@ -108,6 +134,7 @@ Set up the repository, define the project structure, and establish the working e
 - environment configuration templates (`.env.example`)
 - dependency management and version pinning
 - Git workflow and branch strategy
+- containerized local environment using Docker and Docker Compose, with a non-container fallback (Python `venv` for the backend, `npm` for the frontend)
 - local development setup documentation
 
 #### 5.3 Tasks and Subtasks
@@ -116,6 +143,8 @@ Set up the repository, define the project structure, and establish the working e
 - Initialize the backend FastAPI application structure with virtual environment and Poetry/pip-tools.
 - Define environment variable conventions for PostgreSQL (Neon), Clerk, AWS S3, and Resend.
 - Configure code formatters and linters (ESLint/Prettier for frontend, Ruff/Black for backend).
+- Write a `Dockerfile` for the backend and the frontend, and a `docker-compose.yml` that starts both services with variables loaded from `.env`.
+- Document the non-container fallback: backend via Python `venv` and `pip install`, frontend via `npm install` and `npm run dev`.
 - Create a developer onboarding guide for local setup and testing.
 
 #### 5.4 Dependencies
@@ -124,10 +153,12 @@ Set up the repository, define the project structure, and establish the working e
 #### 5.5 Expected Deliverables
 - Project directory structure with frontend and backend bases.
 - Environment template files with documented variables.
-- Developer setup instructions.
+- Backend and frontend `Dockerfile`s and a `docker-compose.yml`.
+- Developer setup instructions covering both Docker Compose and the `venv`/`npm` fallback.
 
 #### 5.6 Testing Requirements
 - Verify backend and frontend install and bootstrap cleanly in local environments.
+- Verify `docker compose up` starts both services, and that the `venv`/`npm` fallback also starts both services.
 
 #### 5.7 Completion Criteria
 - Local environment setup is repeatable and verified.
@@ -317,8 +348,8 @@ Implement found and missing item reporting workflows, multipart report submissio
 
 #### 5.37 Scope
 - Report submission APIs (`POST /api/v1/reports` multipart)
-- Report retrieval and personal report list (`GET /api/v1/reports`, `GET /api/v1/reports/{id}`)
-- Report cancellation (`POST /api/v1/reports/{id}/cancel`)
+- Report retrieval and personal report list (`GET /api/v1/reports` admin queue, `GET /api/v1/users/me/reports`, `GET /api/v1/reports/{id}`)
+- Report cancellation (`PATCH /api/v1/reports/{id}/cancel`)
 - Admin report review queue and decision endpoint (`PATCH /api/v1/reports/{id}/review`)
 - Atomic canonical item creation on found-report approval with photo association transfer
 - Handling missing reports (approved missing reports remain inquiry records and do NOT create catalog items)
@@ -328,8 +359,8 @@ Implement found and missing item reporting workflows, multipart report submissio
 - Implement `POST /api/v1/reports` endpoint supporting `multipart/form-data` with optional photo upload.
 - Persist report record in `item_reports` with `report_status = 'pending_review'`.
 - If photos are uploaded, validate via storage service (Phase 5), upload to S3, and insert into `item_photos` with `report_id = report.id, item_id = NULL`.
-- Implement `GET /api/v1/reports` with role filtering (students see own reports; admins see all reports).
-- Implement `POST /api/v1/reports/{id}/cancel` allowing report owner to cancel pending reports.
+- Implement `GET /api/v1/reports` as the admin-only report queue, and `GET /api/v1/users/me/reports` for the authenticated user's own reports.
+- Implement `PATCH /api/v1/reports/{id}/cancel` allowing report owner to cancel pending reports.
 - Implement `PATCH /api/v1/reports/{id}/review` (admin only):
   - If decision is `rejected`, update `report_status = 'rejected'` with `review_notes`.
   - If decision is `approved` and `report_type == 'found'`:
@@ -455,7 +486,7 @@ Implement claim submission, review, and concurrency-safe approval with pessimist
 - Student claim submission (`POST /api/v1/items/{item_id}/claims`)
 - Student personal claims list (`GET /api/v1/users/me/claims`)
 - Claim detail access with ownership check (`GET /api/v1/claims/{id}`)
-- Claim withdrawal (`POST /api/v1/claims/{id}/withdraw`)
+- Claim withdrawal (`PATCH /api/v1/claims/{id}/withdraw`)
 - Administrator item claims queue (`GET /api/v1/items/{item_id}/claims` - STRICTLY ADMIN ONLY)
 - Concurrency-safe claim approval (`PATCH /api/v1/claims/{id}/review`) using pessimistic locking (`SELECT ... FOR UPDATE`)
 - Auto-rejection of competing pending claims upon approval
@@ -724,6 +755,43 @@ Deploy application components to target environments, verify production environm
 
 ---
 
+### Phase 16: Maintenance and Improvement
+
+#### 5.106 Objective
+Keep the deployed system working correctly by reviewing reported problems and user feedback, making fixes, and re-testing related features after every change.
+
+#### 5.107 Scope
+- review of reported problems and feedback from students and administrators
+- fixes and small improvements arising from that review
+- regression protocol that re-tests the related features after any change
+
+#### 5.108 Tasks and Subtasks
+- Collect reported problems and feedback in a single tracked list (for example, the repository issue tracker).
+- Review each entry: confirm and reproduce it, identify the affected module, and assign a priority.
+- Make the fix or improvement on a separate branch, following the conventions established in earlier phases.
+- Apply the regression protocol before merging any change:
+  - Run the automated tests for the changed module.
+  - Re-test the features that depend on the changed module, using the dependency matrix in Section 7.1 and the module dependencies in `module-design.md`.
+  - Re-run the security test scenarios from Phase 14 that cover the changed area (for example, IDOR, upload validation, claim concurrency, or note redaction).
+  - Add a test that reproduces the reported problem, so the fix stays covered.
+- Record the outcome of each reviewed entry (fixed, deferred, or not reproducible).
+
+#### 5.109 Dependencies
+- Phase 15: Deployment and final verification.
+
+#### 5.110 Expected Deliverables
+- Reviewed list of reported problems and feedback with recorded outcomes.
+- Merged fixes, each with passing regression results.
+
+#### 5.111 Testing Requirements
+- Every change passes the regression protocol in 5.108 before it is merged.
+- Each fixed problem has a test that reproduces it.
+
+#### 5.112 Completion Criteria
+- Phase 16 is ongoing. Each review cycle is complete when every reviewed entry has a recorded outcome and every merged change has passed the regression protocol.
+
+---
+
 ## 6. Task Prioritization
 
 Implementation tasks are classified by priority to ensure the team delivers mandatory security controls and core functional workflows first.
@@ -745,6 +813,7 @@ Implementation tasks are classified by priority to ensure the team delivers mand
 | Admin moderation interface | 13 | Must Have | 4, 6, 7, 9, 10 | Staff review workflows operational via UI |
 | Security and integration testing | 14 | Must Have | 1-13 | All security scenarios pass (IDOR, race conditions) |
 | Deployment and final verification | 15 | Must Have | 14 | Production environment smoke-tested and operational |
+| Maintenance and improvement | 16 | Must Have | 15 | Reported problems reviewed; every change passes the regression protocol |
 
 ---
 
@@ -769,6 +838,7 @@ Implementation tasks are classified by priority to ensure the team delivers mand
 | 13. Admin Interface | 4, 6, 7, 9, 10 | Admin portal unifies review across reports, items, and claims |
 | 14. Testing & Validation | 1-13 | End-to-end security and integration tests require complete system |
 | 15. Deployment | 14 | Production launch follows rigorous security and functional sign-off |
+| 16. Maintenance & Improvement | 15 | Problem review, fixes, and regression re-testing apply to the deployed system |
 
 ### 7.2 Mermaid Dependency Diagram
 
@@ -804,6 +874,7 @@ flowchart TD
     P11 --> P14
     P12 --> P14
     P14 --> P15["Phase 15: Deployment & Verification"]
+    P15 --> P16["Phase 16: Maintenance & Improvement"]
 ```
 
 ---
@@ -846,6 +917,7 @@ flowchart TD
 | M13. Admin Portal Ready | Comprehensive moderation frontend | Review queues and actions operational | Planned |
 | M14. Security QA Ready | Complete automated test suite | Zero high/critical security findings | Planned |
 | M15. Deployment Ready | Production launch on Neon, S3, and hosting | End-to-end smoke tests pass in production | Planned |
+| M16. Maintenance Active | Review of reported problems and feedback, fixes, and regression protocol | Reported problems reviewed with recorded outcomes; every change passes regression re-testing of related features | Planned |
 
 ---
 
