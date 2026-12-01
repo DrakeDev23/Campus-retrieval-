@@ -1,7 +1,6 @@
 import { ROLE } from '../../constants/enums.js';
 import { db } from './db.js';
 
-
 const MOCK_TOKEN_PREFIX = 'mock-token:';
 const CLERK_DEV_ROLE_KEY = 'campus-retrieval:mock-clerk-role';
 

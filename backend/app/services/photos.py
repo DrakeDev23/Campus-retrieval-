@@ -1,0 +1,102 @@
+"""item_photos persistence on top of storage.py (dual parentage, database-design.md §5.7)."""
+
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.models.item import Item
+from app.models.item_photo import ItemPhoto
+from app.models.item_report import ItemReport
+from app.schemas.photo import PhotoResponse, PrimaryPhoto
+from app.services import storage
+
+
+@contextmanager
+def s3_compensation() -> Iterator[list[str]]:
+    """Collects keys uploaded inside the block. If the block raises (including a failed
+    commit), those objects are deleted again so S3 holds no orphans (security-design.md §9.7)."""
+    uploaded: list[str] = []
+    try:
+        yield uploaded
+    except BaseException:
+        for key in uploaded:
+            storage.delete_object(key)
+        raise
+
+
+def _parent_filter(report_id: uuid.UUID | None, item_id: uuid.UUID | None):
+    return ItemPhoto.report_id == report_id if report_id else ItemPhoto.item_id == item_id
+
+
+def add_photo(
+    db: Session,
+    image: storage.ValidatedImage,
+    uploaded: list[str],
+    *,
+    report: ItemReport | None = None,
+    item: Item | None = None,
+    make_primary: bool | None = None,
+) -> ItemPhoto:
+    """Upload to S3 and stage the metadata row. The caller commits inside s3_compensation().
+    make_primary=None: primary only if the parent has no primary photo yet."""
+    if (report is None) == (item is None):
+        raise ValueError("exactly one parent is required")
+    report_id = report.id if report else None
+    item_id = item.id if item else None
+    prefix = "reports" if report else "items"
+
+    has_primary = db.scalar(select(ItemPhoto.id).where(_parent_filter(report_id, item_id), ItemPhoto.is_primary).limit(1))
+    primary = (not has_primary) if make_primary is None else make_primary
+    if primary and has_primary:
+        db.execute(update(ItemPhoto).where(_parent_filter(report_id, item_id)).values(is_primary=False))
+
+    key = storage.build_object_key(prefix, report_id or item_id, image.extension)
+    storage.put_object(key, image)
+    uploaded.append(key)
+
+    photo = ItemPhoto(
+        report_id=report_id,
+        item_id=item_id,
+        s3_object_key=key,
+        original_filename=image.original_filename,
+        mime_type=image.mime_type,
+        file_size_bytes=image.size,
+        is_primary=primary,
+    )
+    db.add(photo)
+    db.flush()
+    return photo
+
+
+def photos_for(db: Session, *, report_id: uuid.UUID | None = None, item_id: uuid.UUID | None = None) -> list[ItemPhoto]:
+    return list(
+        db.scalars(
+            select(ItemPhoto)
+            .where(_parent_filter(report_id, item_id))
+            .order_by(ItemPhoto.is_primary.desc(), ItemPhoto.uploaded_at, ItemPhoto.id)
+        )
+    )
+
+
+def to_response(photo: ItemPhoto) -> PhotoResponse:
+    return PhotoResponse.model_validate(
+        {**{c: getattr(photo, c) for c in PhotoResponse.model_fields if c != "presigned_url"},
+         "presigned_url": storage.presigned_get_url(photo.s3_object_key)}
+    )
+
+
+def primary_photos(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, PrimaryPhoto]:
+    if not item_ids:
+        return {}
+    rows = db.scalars(select(ItemPhoto).where(ItemPhoto.item_id.in_(item_ids), ItemPhoto.is_primary))
+    return {p.item_id: PrimaryPhoto(id=p.id, presigned_url=storage.presigned_get_url(p.s3_object_key)) for p in rows}
+
+
+def transfer_report_photos(db: Session, report_id: uuid.UUID, item_id: uuid.UUID) -> None:
+    """Found-report promotion: re-parent rows, S3 objects stay where they are (§9.5)."""
+    db.execute(
+        update(ItemPhoto).where(ItemPhoto.report_id == report_id).values(item_id=item_id, report_id=None)
+    )

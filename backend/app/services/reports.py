@@ -1,0 +1,150 @@
+"""Found/missing reports and report-to-item promotion (implementation-plan.md Phase 6)."""
+
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models.enums import ItemStatus, ReportStatus, ReportType, ReviewDecision
+from app.models.item import Item
+from app.models.item_report import ItemReport
+from app.models.user import User
+from app.schemas.common import Page
+from app.schemas.report import ReportAdminResponse, ReportFields, ReportResponse, ReportReview, ReportUpdate
+from app.services import email as notifications, photos, storage
+from app.services.common import conflict, is_admin, forbidden, not_found, user_summary, users_by_id, utcnow
+
+DEFAULT_CATEGORY = "other"
+
+
+def to_response(db: Session, report: ItemReport, viewer: User, reporter: User | None = None):
+    data = {c: getattr(report, c) for c in ReportResponse.model_fields if c != "photos"}
+    data["photos"] = [photos.to_response(p) for p in photos.photos_for(db, report_id=report.id)]
+    if not is_admin(viewer):
+        return ReportResponse.model_validate(data)
+    data["reviewed_by_user_id"] = report.reviewed_by_user_id
+    data["review_note"] = report.review_note
+    data["reporter"] = user_summary(reporter or db.get(User, report.user_id))
+    return ReportAdminResponse.model_validate(data)
+
+
+def to_page(db: Session, rows: list[ItemReport], viewer: User, page: int, page_size: int, total: int) -> Page:
+    reporters = users_by_id(db, (r.user_id for r in rows)) if is_admin(viewer) else {}
+    return Page(
+        items=[to_response(db, r, viewer, reporters.get(r.user_id)) for r in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+def _load(db: Session, report_id: uuid.UUID, *, lock: bool = False) -> ItemReport:
+    stmt = select(ItemReport).where(ItemReport.id == report_id, ItemReport.deleted_at.is_(None))
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    report = db.scalar(stmt)
+    if report is None:
+        raise not_found("report", report_id)
+    return report
+
+
+def get_for(db: Session, viewer: User, report_id: uuid.UUID, *, lock: bool = False) -> ItemReport:
+    report = _load(db, report_id, lock=lock)
+    if not is_admin(viewer) and report.user_id != viewer.id:
+        raise forbidden("report", report_id)
+    return report
+
+
+def _require_pending(report: ItemReport, action: str) -> None:
+    if report.report_status != ReportStatus.PENDING_REVIEW:
+        raise conflict(f"Only reports pending review can be {action} (this one is {report.report_status}).")
+
+
+def create(db: Session, user: User, fields: ReportFields, image: storage.ValidatedImage | None) -> tuple[ItemReport, list]:
+    with photos.s3_compensation() as uploaded:
+        report = ItemReport(user_id=user.id, report_status=ReportStatus.PENDING_REVIEW, **fields.model_dump())
+        db.add(report)
+        db.flush()
+        if image is not None:
+            photos.add_photo(db, image, uploaded, report=report)
+        db.commit()
+    return report, [notifications.report_submitted(user.email, report.title, report.report_type)]
+
+
+def list_reports(db: Session, *, user_id=None, report_status=None, report_type=None, page: int, page_size: int):
+    stmt = select(ItemReport).where(ItemReport.deleted_at.is_(None))
+    if user_id is not None:
+        stmt = stmt.where(ItemReport.user_id == user_id)
+    if report_status is not None:
+        stmt = stmt.where(ItemReport.report_status == report_status)
+    if report_type is not None:
+        stmt = stmt.where(ItemReport.report_type == report_type)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    order = ItemReport.created_at.asc() if report_status == ReportStatus.PENDING_REVIEW else ItemReport.created_at.desc()
+    rows = list(db.scalars(stmt.order_by(order, ItemReport.id).offset((page - 1) * page_size).limit(page_size)))
+    return rows, total
+
+
+def update(db: Session, viewer: User, report_id: uuid.UUID, body: ReportUpdate) -> ItemReport:
+    report = get_for(db, viewer, report_id, lock=True)
+    _require_pending(report, "edited")
+    for name in body.model_fields_set:
+        setattr(report, name, getattr(body, name))
+    db.commit()
+    return report
+
+
+def cancel(db: Session, viewer: User, report_id: uuid.UUID) -> ItemReport:
+    report = _load(db, report_id, lock=True)
+    if report.user_id != viewer.id:
+        raise forbidden("report", report_id)
+    _require_pending(report, "cancelled")
+    report.report_status = ReportStatus.CANCELLED
+    db.commit()
+    return report
+
+
+def add_photo(db: Session, viewer: User, report_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None):
+    with photos.s3_compensation() as uploaded:
+        report = get_for(db, viewer, report_id, lock=True)
+        _require_pending(report, "given new photos")
+        photo = photos.add_photo(db, image, uploaded, report=report, make_primary=make_primary)
+        db.commit()
+    return photo
+
+
+def review(db: Session, admin: User, report_id: uuid.UUID, body: ReportReview) -> tuple[ItemReport, Item | None, list]:
+    """Approve or reject. Approving a found report creates the canonical item and moves the
+    report's photos to it in the same transaction (database-design.md §9.4). Approving a
+    missing report only records the decision: missing reports never become claimable items."""
+    report = _load(db, report_id, lock=True)
+    _require_pending(report, "reviewed")
+    now = utcnow()
+    item = None
+    if body.decision == ReviewDecision.APPROVED and report.report_type == ReportType.FOUND:
+        item = Item(
+            reported_by_user_id=report.user_id,
+            category=body.category or report.category or DEFAULT_CATEGORY,
+            title=report.title,
+            description=report.description,
+            item_status=ItemStatus.ACTIVE,
+            location_found_or_lost=report.location,
+            found_date=report.reported_date,
+        )
+        db.add(item)
+        db.flush()
+        photos.transfer_report_photos(db, report.id, item.id)
+        report.item_id = item.id
+
+    report.report_status = ReportStatus.APPROVED if body.decision == ReviewDecision.APPROVED else ReportStatus.REJECTED
+    report.reviewed_by_user_id = admin.id
+    report.reviewed_at = now
+    report.review_note = body.review_note
+    db.commit()
+
+    reporter = db.get(User, report.user_id)
+    if item is not None:
+        emails = [notifications.found_report_approved(reporter.email, item.title)]
+    else:
+        emails = [notifications.report_reviewed(reporter.email, report.title, body.decision == ReviewDecision.APPROVED)]
+    return report, item, emails

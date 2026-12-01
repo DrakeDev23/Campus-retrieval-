@@ -1,0 +1,90 @@
+"""Catalog, search visibility and item lifecycle (implementation-plan.md Phases 7-8)."""
+
+from tests.conftest import create_item, submit_claim
+
+
+def test_student_cannot_create_or_edit_items(client, h):
+    body = {"title": "Keys", "category": "keys", "location_found_or_lost": "Gym"}
+    assert client.post("/api/v1/items", json=body, headers=h["alice"]).status_code == 403
+    item = create_item(client, h["admin"])
+    assert item["item_status"] == "active" and item["reported_by_user_id"]
+    assert client.patch(f"/api/v1/items/{item['id']}", json={"title": "x"}, headers=h["alice"]).status_code == 403
+    assert client.patch(f"/api/v1/items/{item['id']}/status", json={"item_status": "archived"}, headers=h["alice"]).status_code == 403
+
+
+def test_admin_updates_item_and_rejects_unknown_fields(client, h):
+    item = create_item(client, h["admin"])
+    url = f"/api/v1/items/{item['id']}"
+    assert client.patch(url, json={"item_status": "resolved"}, headers=h["admin"]).status_code == 422
+    assert client.patch(url, json={"title": None}, headers=h["admin"]).status_code == 422
+    assert client.patch(url, json={"title": "Blue Smartphone"}, headers=h["admin"]).json()["title"] == "Blue Smartphone"
+
+
+def test_students_only_see_active_items(client, h):
+    active = create_item(client, h["admin"], title="Active phone")
+    archived = create_item(client, h["admin"], title="Archived phone")
+    client.patch(f"/api/v1/items/{archived['id']}/status", json={"item_status": "archived"}, headers=h["admin"])
+
+    for path in ("/api/v1/items", "/api/v1/items/search?keyword=phone"):
+        assert [i["id"] for i in client.get(path, headers=h["alice"]).json()["items"]] == [active["id"]]
+    assert client.get(f"/api/v1/items/{archived['id']}", headers=h["alice"]).status_code == 404
+    assert client.get("/api/v1/items?status=archived", headers=h["alice"]).status_code == 403
+    assert client.get("/api/v1/items?status=archived", headers=h["admin"]).json()["items"][0]["id"] == archived["id"]
+    assert client.get("/api/v1/items", headers=h["admin"]).json()["total"] == 2
+    assert "reported_by_user_id" not in client.get(f"/api/v1/items/{active['id']}", headers=h["alice"]).json()
+
+
+def test_search_filters_and_pagination(client, h):
+    create_item(client, h["admin"], title="Black Smartphone", category="phone", location_found_or_lost="Engineering Building")
+    create_item(client, h["admin"], title="Hydro Flask", category="bottles", description="100% steel", location_found_or_lost="Library")
+    create_item(client, h["admin"], title="Red phone", category="phone", location_found_or_lost="Library")
+
+    get = lambda q: client.get(f"/api/v1/items{q}", headers=h["alice"]).json()
+    assert get("?keyword=PHONE")["total"] == 2
+    assert get("?category=phone&location=library")["items"][0]["title"] == "Red phone"
+    assert get("?keyword=100%25")["total"] == 1
+    assert get("?keyword=%25")["total"] == 1
+    assert [i["title"] for i in get("?sort=title")["items"]] == ["Black Smartphone", "Hydro Flask", "Red phone"]
+    page = get("?page=2&page_size=2")
+    assert (page["page"], page["page_size"], page["total"], len(page["items"])) == (2, 2, 3, 1)
+
+    r = client.get("/api/v1/items?page_size=51", headers=h["alice"])
+    assert r.status_code == 422 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert client.get("/api/v1/items?page=0", headers=h["alice"]).status_code == 422
+
+
+def test_status_transitions(client, h):
+    item = create_item(client, h["admin"])
+    url = f"/api/v1/items/{item['id']}/status"
+    assert client.patch(url, json={"item_status": "claimed"}, headers=h["admin"]).status_code == 422
+    assert client.patch(url, json={"item_status": "resolved"}, headers=h["admin"]).status_code == 422
+    assert client.patch(url, json={"item_status": "bogus"}, headers=h["admin"]).status_code == 422
+
+
+def test_handover_resolves_item_and_closes_approved_claim(client, h):
+    item = create_item(client, h["admin"])
+    claim = submit_claim(client, h["alice"], item["id"]).json()
+    client.patch(f"/api/v1/claims/{claim['id']}/review", json={"decision": "approved"}, headers=h["admin"])
+    r = client.patch(f"/api/v1/items/{item['id']}/status", json={"item_status": "resolved", "note": "ID checked"}, headers=h["admin"])
+    assert r.status_code == 200 and r.json()["item_status"] == "resolved" and r.json()["resolved_at"]
+    assert client.get(f"/api/v1/claims/{claim['id']}", headers=h["alice"]).json()["claim_status"] == "closed"
+    history = client.get(f"/api/v1/claims/{claim['id']}/status-history", headers=h["alice"]).json()
+    assert [x["new_status"] for x in history] == ["pending_review", "approved", "closed"]
+    assert client.patch(f"/api/v1/items/{item['id']}/status", json={"item_status": "archived"}, headers=h["admin"]).status_code == 422
+
+
+def test_archiving_rejects_pending_claims(client, h, emails):
+    item = create_item(client, h["admin"])
+    claim = submit_claim(client, h["alice"], item["id"]).json()
+    client.patch(f"/api/v1/items/{item['id']}/status", json={"item_status": "archived"}, headers=h["admin"])
+    assert client.get(f"/api/v1/claims/{claim['id']}", headers=h["alice"]).json()["claim_status"] == "rejected"
+    assert emails[-1].subject == "Update on your claim"
+
+
+def test_admin_pending_claim_filter(client, h):
+    with_claim = create_item(client, h["admin"], title="A")
+    create_item(client, h["admin"], title="B")
+    submit_claim(client, h["alice"], with_claim["id"])
+    page = client.get("/api/v1/items?has_pending_claims=true", headers=h["admin"]).json()
+    assert [(i["id"], i["pending_claim_count"]) for i in page["items"]] == [(with_claim["id"], 1)]
+    assert client.get("/api/v1/items?has_pending_claims=true", headers=h["alice"]).status_code == 403

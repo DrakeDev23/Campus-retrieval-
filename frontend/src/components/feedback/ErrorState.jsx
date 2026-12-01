@@ -3,6 +3,7 @@ import { NETWORK_ERROR_STATUS, isApiError } from '../../api';
 
 const COPY = {
   [NETWORK_ERROR_STATUS]: { title: 'Connection problem', message: 'Could not reach the server. Check your connection and try again.' },
+  400: { title: 'Invalid request', message: 'The request had invalid parameters. Adjust it and try again.' },
   401: { title: 'Your session has expired', message: 'Sign in again to continue.' },
   403: { title: "You don't have access", message: "Your account doesn't have permission to view this." },
   404: { title: 'Not found', message: "This record doesn't exist or isn't available to you." },
@@ -14,6 +15,8 @@ const COPY = {
 };
 
 const SERVER_ERROR = { title: 'Something went wrong', message: 'The server could not complete the request. Try again later.' };
+
+const NO_RETRY = new Set([400, 401, 403, 404]);
 const SHOW_SERVER_MESSAGE = new Set([409, 413, 415, 422]);
 
 export function describeError(error) {
@@ -25,7 +28,7 @@ export function describeError(error) {
 
 export default function ErrorState({ error, onRetry, title, message, action }) {
   const described = describeError(error);
-  const canRetry = onRetry && described.status !== 403 && described.status !== 404 && described.status !== 401;
+  const canRetry = onRetry && !NO_RETRY.has(described.status);
 
   return (
     <div role="alert" className="flex flex-col items-center text-center py-16 px-6 border border-rose-200 rounded-2xl bg-rose-50/40">

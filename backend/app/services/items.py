@@ -1,0 +1,224 @@
+"""Catalog items, search and item lifecycle (implementation-plan.md Phases 7-8)."""
+
+import uuid
+
+from sqlalchemy import Select, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.models.claim import Claim
+from app.models.claim_status_history import ClaimStatusHistory
+from app.models.enums import ClaimStatus, ItemStatus
+from app.models.item import Item
+from app.models.item_photo import ItemPhoto
+from app.models.user import User
+from app.schemas.common import Page
+from app.schemas.item import ItemAdminDetail, ItemAdminSummary, ItemCreate, ItemDetail, ItemStatusUpdate, ItemSummary, ItemUpdate
+from app.services import email as notifications, photos, storage
+from app.services.common import escape_like, is_admin, not_found, unprocessable, users_by_id, utcnow
+
+_MANUAL_TRANSITIONS = {
+    ItemStatus.ACTIVE: {ItemStatus.ARCHIVED},
+    ItemStatus.CLAIMED: {ItemStatus.RESOLVED},
+}
+
+_SORTS = {
+    "-updated_at": (Item.updated_at.desc(),),
+    "updated_at": (Item.updated_at.asc(),),
+    "-created_at": (Item.created_at.desc(),),
+    "created_at": (Item.created_at.asc(),),
+    "title": (func.lower(Item.title).asc(),),
+}
+
+
+def _pending_counts(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    if not item_ids:
+        return {}
+    rows = db.execute(
+        select(Claim.item_id, func.count())
+        .where(Claim.item_id.in_(item_ids), Claim.claim_status == ClaimStatus.PENDING_REVIEW, Claim.deleted_at.is_(None))
+        .group_by(Claim.item_id)
+    )
+    return dict(rows.all())
+
+
+def _summary_data(item: Item, model) -> dict:
+    return {c: getattr(item, c) for c in model.model_fields if hasattr(item, c)}
+
+
+def to_detail(db: Session, item: Item, viewer: User):
+    primary = photos.primary_photos(db, [item.id]).get(item.id)
+    if is_admin(viewer):
+        data = _summary_data(item, ItemAdminDetail)
+        data["pending_claim_count"] = _pending_counts(db, [item.id]).get(item.id, 0)
+        return ItemAdminDetail.model_validate({**data, "primary_photo": primary})
+    return ItemDetail.model_validate({**_summary_data(item, ItemDetail), "primary_photo": primary})
+
+
+def visible_item(db: Session, viewer: User, item_id: uuid.UUID, *, lock: bool = False) -> Item:
+    """Students only see active items; anything else is a 404 so hidden items look missing."""
+    stmt = select(Item).where(Item.id == item_id, Item.deleted_at.is_(None))
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    item = db.scalar(stmt)
+    if item is None or (not is_admin(viewer) and item.item_status != ItemStatus.ACTIVE):
+        raise not_found("item", item_id)
+    return item
+
+
+def search(
+    db: Session,
+    viewer: User,
+    *,
+    keyword: str | None,
+    category: str | None,
+    location: str | None,
+    item_status: ItemStatus | None,
+    has_pending_claims: bool | None,
+    sort: str,
+    page: int,
+    page_size: int,
+) -> Page:
+    stmt: Select = select(Item).where(Item.deleted_at.is_(None))
+    admin = is_admin(viewer)
+    if admin:
+        if item_status is not None:
+            stmt = stmt.where(Item.item_status == item_status)
+        if has_pending_claims is not None:
+            pending = (
+                select(Claim.id)
+                .where(Claim.item_id == Item.id, Claim.claim_status == ClaimStatus.PENDING_REVIEW, Claim.deleted_at.is_(None))
+                .exists()
+            )
+            stmt = stmt.where(pending if has_pending_claims else ~pending)
+    else:
+        stmt = stmt.where(Item.item_status == ItemStatus.ACTIVE)
+    if keyword:
+        pattern = f"%{escape_like(keyword.lower())}%"
+        stmt = stmt.where(
+            or_(
+                func.lower(Item.title).like(pattern, escape="\\"),
+                func.lower(func.coalesce(Item.description, "")).like(pattern, escape="\\"),
+                func.lower(Item.category).like(pattern, escape="\\"),
+            )
+        )
+    if category:
+        stmt = stmt.where(Item.category == category.lower())
+    if location:
+        stmt = stmt.where(func.lower(func.coalesce(Item.location_found_or_lost, "")).like(f"%{escape_like(location.lower())}%", escape="\\"))
+
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = list(db.scalars(stmt.order_by(*_SORTS[sort], Item.id).offset((page - 1) * page_size).limit(page_size)))
+    ids = [i.id for i in rows]
+    primary = photos.primary_photos(db, ids)
+    if admin:
+        counts = _pending_counts(db, ids)
+        items = [
+            ItemAdminSummary.model_validate({**_summary_data(i, ItemAdminSummary), "primary_photo": primary.get(i.id), "pending_claim_count": counts.get(i.id, 0)})
+            for i in rows
+        ]
+    else:
+        items = [ItemSummary.model_validate({**_summary_data(i, ItemSummary), "primary_photo": primary.get(i.id)}) for i in rows]
+    return Page(items=items, page=page, page_size=page_size, total=total)
+
+
+def create(db: Session, admin: User, body: ItemCreate) -> Item:
+    item = Item(reported_by_user_id=admin.id, item_status=ItemStatus.ACTIVE, **body.model_dump())
+    db.add(item)
+    db.commit()
+    return item
+
+
+def update(db: Session, admin: User, item_id: uuid.UUID, body: ItemUpdate) -> Item:
+    item = visible_item(db, admin, item_id, lock=True)
+    for name in body.model_fields_set:
+        setattr(item, name, getattr(body, name))
+    db.commit()
+    return item
+
+
+def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatusUpdate) -> tuple[Item, list]:
+    """Manual lifecycle step under the item row lock (same lock as claim review).
+    claimed -> resolved: handover confirmed; the approved claim becomes `closed`.
+    active -> archived: retention ended; pending claims are rejected."""
+    item = visible_item(db, admin, item_id, lock=True)
+    target = body.item_status
+    if target not in _MANUAL_TRANSITIONS.get(ItemStatus(item.item_status), set()):
+        hint = " Items become claimed by approving a claim." if target == ItemStatus.CLAIMED else ""
+        raise unprocessable(f"An item cannot move from {item.item_status} to {target}.{hint}")
+
+    now = utcnow()
+    emails = []
+    if target == ItemStatus.RESOLVED:
+        affected = (ClaimStatus.APPROVED,)
+        new_claim_status, default_note = ClaimStatus.CLOSED, "Item handed over"
+    else:
+        affected = (ClaimStatus.PENDING_REVIEW,)
+        new_claim_status, default_note = ClaimStatus.REJECTED, "Item archived"
+    claims = list(
+        db.scalars(
+            select(Claim).where(Claim.item_id == item.id, Claim.claim_status.in_(affected)).with_for_update()
+        )
+    )
+    for claim in claims:
+        db.add(
+            ClaimStatusHistory(
+                claim_id=claim.id,
+                previous_status=claim.claim_status,
+                new_status=new_claim_status,
+                changed_by_user_id=admin.id,
+                note=body.note or default_note,
+            )
+        )
+        claim.claim_status = new_claim_status
+        claim.resolved_at = now
+        if new_claim_status == ClaimStatus.REJECTED:
+            claim.reviewed_at, claim.reviewed_by_user_id, claim.review_note = now, admin.id, body.note or default_note
+
+    item.item_status = target
+    item.resolved_at = now
+    item.resolved_by_user_id = admin.id
+    db.commit()
+
+    if target == ItemStatus.ARCHIVED:
+        claimants = users_by_id(db, (c.claimant_user_id for c in claims))
+        emails = [notifications.claim_rejected(claimants[c.claimant_user_id].email, item.title) for c in claims]
+    return item, emails
+
+
+def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None) -> ItemPhoto:
+    with photos.s3_compensation() as uploaded:
+        item = visible_item(db, admin, item_id, lock=True)
+        photo = photos.add_photo(db, image, uploaded, item=item, make_primary=make_primary)
+        db.commit()
+    return photo
+
+
+def get_photo(db: Session, viewer: User, item_id: uuid.UUID, photo_id: uuid.UUID, *, lock: bool = False) -> ItemPhoto:
+    item = visible_item(db, viewer, item_id, lock=lock)
+    photo = db.scalar(select(ItemPhoto).where(ItemPhoto.id == photo_id, ItemPhoto.item_id == item.id))
+    if photo is None:
+        raise not_found("item_photo", photo_id)
+    return photo
+
+
+def set_primary(db: Session, admin: User, item_id: uuid.UUID, photo_id: uuid.UUID) -> ItemPhoto:
+    photo = get_photo(db, admin, item_id, photo_id, lock=True)
+    if not photo.is_primary:
+        db.query(ItemPhoto).filter(ItemPhoto.item_id == item_id, ItemPhoto.is_primary).update({"is_primary": False})
+        db.flush()
+        photo.is_primary = True
+        db.commit()
+    return photo
+
+
+def delete_photo(db: Session, admin: User, item_id: uuid.UUID, photo_id: uuid.UUID) -> None:
+    photo = get_photo(db, admin, item_id, photo_id, lock=True)
+    key, was_primary = photo.s3_object_key, photo.is_primary
+    db.delete(photo)
+    db.flush()
+    if was_primary:
+        successor = db.scalar(select(ItemPhoto).where(ItemPhoto.item_id == item_id).order_by(ItemPhoto.uploaded_at, ItemPhoto.id).limit(1))
+        if successor is not None:
+            successor.is_primary = True
+    db.commit()
+    storage.delete_object(key)

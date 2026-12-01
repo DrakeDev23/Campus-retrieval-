@@ -1,0 +1,49 @@
+# Local development: PostgreSQL, FastAPI backend and Vite frontend.
+#
+#   cp backend/.env.example backend/.env    # fill in Clerk, S3, Resend
+#   cp frontend/.env.example frontend/.env  # VITE_USE_MOCKS=false to use this backend
+#   docker compose up --build
+#
+# Frontend: http://localhost:3000   API: http://localhost:8000/api/v1/docs
+# The backend runs `alembic upgrade head` on start. To use Neon instead of the local
+# database, set COMPOSE_DATABASE_URL in the shell or a root .env file.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: campus_retrieval
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d campus_retrieval"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgresql://postgres:postgres@db:5432/campus_retrieval}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    env_file: ./frontend/.env
+    environment:
+      # Read by vite.config.js only (not exposed to the browser bundle).
+      VITE_PROXY_TARGET: http://backend:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
