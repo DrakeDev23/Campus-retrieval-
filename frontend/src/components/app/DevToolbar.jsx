@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { resetMockDb } from '../../api/mock/db';
 import { getClerkDevRole, setClerkDevRole } from '../../api/mock/identity';
+import { expireAllPresignedUrls } from '../../api/mock/s3';
 import { IDENTITY_MODE, useIdentity } from '../../auth/identityContext';
 import { ROLE, ROLE_LABEL } from '../../constants/enums';
 
@@ -14,6 +15,13 @@ export default function DevToolbar() {
     setClerkDevRole(role);
     setClerkRole(role);
     queryClient.clear();
+  };
+
+  const [expiredNote, setExpiredNote] = useState('');
+
+  const expirePhotos = () => {
+    const count = expireAllPresignedUrls();
+    setExpiredNote(`${count} photo URL${count === 1 ? '' : 's'} expired`);
   };
 
   const reset = () => {
@@ -42,7 +50,13 @@ export default function DevToolbar() {
             </select>
           </label>
         )}
-        <button type="button" onClick={reset} className="ml-auto underline font-semibold">
+        <span className="ml-auto flex items-center gap-3">
+          {expiredNote && <span aria-live="polite">{expiredNote}</span>}
+          <button type="button" onClick={expirePhotos} className="underline font-semibold">
+            Expire photo URLs
+          </button>
+        </span>
+        <button type="button" onClick={reset} className="underline font-semibold">
           Reset mock data
         </button>
       </div>

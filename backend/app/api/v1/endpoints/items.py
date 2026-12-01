@@ -1,0 +1,93 @@
+"""/items catalog, search, status and the admin claims queue (api-design.md §6.2, §6.4, §7.5b)."""
+
+import uuid
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, require_admin
+from app.api.pagination import PageParams, page_params
+from app.api.v1.endpoints._helpers import queue_emails
+from app.core.database import get_db
+from app.models.enums import ItemStatus
+from app.models.user import User
+from app.schemas.claim import ClaimAdminResponse
+from app.schemas.common import Page
+from app.schemas.item import ItemAdminDetail, ItemCreate, ItemDetail, ItemSort, ItemStatusUpdate, ItemUpdate
+from app.services import claims, items
+from app.services.common import is_admin
+
+router = APIRouter(tags=["Items"])
+ItemOut = ItemAdminDetail | ItemDetail
+
+
+def _search(viewer: User, db: Session, keyword, category, location, item_status, has_pending_claims, sort, paging: PageParams):
+    if not is_admin(viewer) and (
+        (item_status is not None and item_status != ItemStatus.ACTIVE) or has_pending_claims is not None
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only administrators can filter by item status or claims.")
+    return items.search(
+        db, viewer, keyword=keyword, category=category, location=location, item_status=item_status,
+        has_pending_claims=has_pending_claims, sort=sort, page=paging.page, page_size=paging.page_size,
+    )
+
+
+def _query_params(
+    keyword: str | None = Query(None, max_length=200),
+    category: str | None = Query(None, max_length=100),
+    location: str | None = Query(None, max_length=200),
+    item_status: ItemStatus | None = Query(None, alias="status"),
+    has_pending_claims: bool | None = Query(None),
+    sort: ItemSort = Query("-updated_at"),
+):
+    return {
+        "keyword": (keyword or "").strip() or None,
+        "category": (category or "").strip() or None,
+        "location": (location or "").strip() or None,
+        "item_status": item_status,
+        "has_pending_claims": has_pending_claims,
+        "sort": sort,
+    }
+
+
+@router.get("/items", response_model=Page)
+def list_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _search(user, db, paging=paging, **q)
+
+
+@router.get("/items/search", response_model=Page)
+def search_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _search(user, db, paging=paging, **q)
+
+
+@router.post("/items", status_code=status.HTTP_201_CREATED, response_model=ItemAdminDetail)
+def create_item(body: ItemCreate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return items.to_detail(db, items.create(db, admin, body), admin)
+
+
+@router.get("/items/{item_id}", response_model=ItemOut)
+def get_item(item_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return items.to_detail(db, items.visible_item(db, user, item_id), user)
+
+
+@router.patch("/items/{item_id}", response_model=ItemAdminDetail)
+def update_item(item_id: uuid.UUID, body: ItemUpdate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return items.to_detail(db, items.update(db, admin, item_id, body), admin)
+
+
+@router.patch("/items/{item_id}/status", response_model=ItemAdminDetail)
+def update_item_status(
+    item_id: uuid.UUID,
+    body: ItemStatusUpdate,
+    background: BackgroundTasks,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item, emails = items.change_status(db, admin, item_id, body)
+    queue_emails(background, emails)
+    return items.to_detail(db, item, admin)
+
+
+@router.get("/items/{item_id}/claims", response_model=list[ClaimAdminResponse])
+def item_claims(item_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return claims.list_for_item(db, admin, item_id)

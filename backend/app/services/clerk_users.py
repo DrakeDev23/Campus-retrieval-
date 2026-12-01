@@ -1,0 +1,72 @@
+"""Read a user's profile from the Clerk Backend API (server-side, uses CLERK_SECRET_KEY).
+
+Needed because Clerk's default session token carries only the user ID (`sub`), not the
+email or name. Called once per user, when the local record is first created.
+"""
+
+import logging
+import re
+from dataclasses import dataclass
+
+import httpx
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+_PREFIXED_STUDENT_ID = re.compile(r"^s(\d{6,10})$")
+
+
+class ClerkUnavailable(Exception):
+    """Clerk could not be asked (not configured, network error, or unexpected response)."""
+
+
+class ClerkUserHasNoVerifiedEmail(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class ClerkProfile:
+    clerk_user_id: str
+    email: str
+    first_name: str | None
+    last_name: str | None
+    student_id: str | None
+
+
+def student_id_from_username(username: str | None) -> str | None:
+    match = _PREFIXED_STUDENT_ID.match(username or "")
+    return match.group(1) if match else None
+
+
+def fetch_clerk_profile(clerk_user_id: str) -> ClerkProfile:
+    if not settings.CLERK_SECRET_KEY:
+        raise ClerkUnavailable("CLERK_SECRET_KEY is not set")
+    url = f"{settings.CLERK_API_URL.rstrip('/')}/users/{clerk_user_id}"
+    try:
+        response = httpx.get(url, headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"}, timeout=5)
+    except httpx.HTTPError as exc:
+        raise ClerkUnavailable(f"request failed: {type(exc).__name__}") from exc
+    if response.status_code != 200:
+        raise ClerkUnavailable(f"Clerk API returned {response.status_code}")
+
+    data = response.json()
+    primary_id = data.get("primary_email_address_id")
+    email = next(
+        (
+            e.get("email_address")
+            for e in data.get("email_addresses") or []
+            if e.get("id") == primary_id and (e.get("verification") or {}).get("status") == "verified"
+        ),
+        None,
+    )
+    if not email:
+        raise ClerkUserHasNoVerifiedEmail(clerk_user_id)
+
+    return ClerkProfile(
+        clerk_user_id=clerk_user_id,
+        email=email.strip().lower(),
+        first_name=data.get("first_name") or None,
+        last_name=data.get("last_name") or None,
+        student_id=student_id_from_username(data.get("username")),
+    )

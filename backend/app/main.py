@@ -1,7 +1,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.errors import register_error_handlers
 from app.api.v1.router import api_router
+
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -11,7 +14,8 @@ app = FastAPI(
     redoc_url=f"{settings.API_V1_STR}/redoc",
 )
 
-# CORS middleware configuration ni diri 
+register_error_handlers(app)
+
 if settings.BACKEND_CORS_ORIGINS:
     app.add_middleware(
         CORSMiddleware,
@@ -21,12 +25,10 @@ if settings.BACKEND_CORS_ORIGINS:
         allow_headers=["*"],
     )
 
-# Root level convenience health check ni diri 
 @app.get("/health", tags=["Health"])
 def root_health():
     return {"status": "healthy", "service": settings.PROJECT_NAME}
 
-# Versioned API routes diri
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 

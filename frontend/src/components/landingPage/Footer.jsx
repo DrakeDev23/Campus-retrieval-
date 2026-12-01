@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import campusBg from '../../assets/uc.jpg';
+import { ROUTES } from '../../routes/paths';
 
 export default function Footer() {
   return (
@@ -11,7 +12,6 @@ export default function Footer() {
 
       <div className="relative z-10 max-w-7xl mx-auto">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 lg:gap-12">
-          
           <div className="flex flex-col">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-lg shadow-sm">
@@ -38,7 +38,7 @@ export default function Footer() {
             </h3>
             <ul className="space-y-2.5 text-sm text-slate-600">
               <li><Link to="/" className="transition hover:text-blue-700">Home</Link></li>
-              <li><Link to="/browse-found-items" className="transition hover:text-blue-700">Browse Found Items</Link></li>
+              <li><Link to={ROUTES.items} className="transition hover:text-blue-700">Browse Found Items</Link></li>
               <li><Link to="/how-it-works" className="transition hover:text-blue-700">How It Works</Link></li>
               <li><Link to="/login" className="transition hover:text-blue-700">Report a Lost Item</Link></li>
               <li><Link to="/login" className="transition hover:text-blue-700">Report a Found Item</Link></li>

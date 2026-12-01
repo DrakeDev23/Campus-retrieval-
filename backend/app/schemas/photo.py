@@ -1,0 +1,23 @@
+import uuid
+
+from app.schemas.common import ORMModel, UtcDatetime
+
+
+class PhotoResponse(ORMModel):
+    """api-design.md §8.8. presigned_url is a 15-minute S3 GET URL."""
+
+    id: uuid.UUID
+    item_id: uuid.UUID | None
+    report_id: uuid.UUID | None
+    s3_object_key: str
+    presigned_url: str
+    original_filename: str | None
+    mime_type: str
+    file_size_bytes: int
+    is_primary: bool
+    uploaded_at: UtcDatetime
+
+
+class PrimaryPhoto(ORMModel):
+    id: uuid.UUID
+    presigned_url: str
