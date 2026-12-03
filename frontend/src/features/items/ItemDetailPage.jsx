@@ -5,7 +5,7 @@ import { getItem } from '../../api/services/itemsService';
 import { queryKeys } from '../../api/queryKeys';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { ITEM_STATUS } from '../../constants/enums';
-import { ITEM_CATEGORY, categoryLabel } from '../../constants/catalog';
+import { categoryLabel } from '../../constants/catalog';
 import { ROUTES, adminItemClaimsPath, adminItemPath, claimItemPath } from '../../routes/paths';
 import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
@@ -74,7 +74,7 @@ export default function ItemDetailPage() {
     <div className="space-y-6">
       {backLink}
       <article className="grid gap-8 lg:grid-cols-2">
-        <ItemPhotoGallery itemId={item.id} title={item.title} privacyShield={item.category === ITEM_CATEGORY.IDS_WALLETS} />
+        <ItemPhotoGallery itemId={item.id} title={item.title} privacyShield={Boolean(item.is_sensitive)} />
 
         <div className="space-y-6">
           <header>

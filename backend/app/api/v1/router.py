@@ -1,8 +1,10 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from app.core.rate_limit import ip_rate_limit
 
 from app.api.v1.endpoints import auth, claims, health, items, messages, photos, qr, reports, users
 
-api_router = APIRouter()
+api_router = APIRouter(dependencies=[Depends(ip_rate_limit)])
 api_router.include_router(health.router, tags=["Health"])
 api_router.include_router(auth.router, tags=["Auth"])
 api_router.include_router(users.router)

@@ -1,44 +1,28 @@
-import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { USE_MOCKS } from '../../config/env';
 import { ROUTES } from '../../routes/paths';
 import Brand from './Brand';
 import Sidebar from './Sidebar';
 import { Menu } from './icons';
 
-const DevToolbar = USE_MOCKS ? lazy(() => import('./DevToolbar')) : null;
-
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function useElementHeight(ref) {
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const update = () => setHeight(el.offsetHeight);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref]);
-  return height;
-}
 
 export default function AppLayout() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const toolbarRef = useRef(null);
-  const toolbarHeight = useElementHeight(toolbarRef);
   const drawerRef = useRef(null);
   const closeButtonRef = useRef(null);
   const menuButtonRef = useRef(null);
 
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
-  useEffect(() => {
+  
+  const [drawerPath, setDrawerPath] = useState(location.pathname);
+  if (drawerPath !== location.pathname) {
+    setDrawerPath(location.pathname);
     setDrawerOpen(false);
-  }, [location.pathname]);
+  }
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -50,6 +34,7 @@ export default function AppLayout() {
   useEffect(() => {
     if (!drawerOpen) return undefined;
     const trigger = menuButtonRef.current;
+    const drawer = drawerRef.current;
     closeButtonRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -80,7 +65,7 @@ export default function AppLayout() {
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
-      if (trigger && (document.activeElement === document.body || drawerRef.current?.contains(document.activeElement) || !document.activeElement)) {
+      if (trigger && (document.activeElement === document.body || drawer?.contains(document.activeElement) || !document.activeElement)) {
         trigger.focus();
       }
     };
@@ -88,17 +73,8 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
-      {DevToolbar && (
-        <div ref={toolbarRef} className="sticky top-0 z-50">
-          <Suspense fallback={null}>
-            <DevToolbar />
-          </Suspense>
-        </div>
-      )}
-
       <aside
-        className={`hidden lg:block fixed bottom-0 left-0 z-30 transition-[width] duration-300 ease-in-out ${collapsed ? 'w-20' : 'w-72'}`}
-        style={{ top: toolbarHeight }}
+        className={`hidden lg:block fixed top-0 bottom-0 left-0 z-30 transition-[width] duration-300 ease-in-out ${collapsed ? 'w-20' : 'w-72'}`}
       >
         <Sidebar layout={collapsed ? 'collapsed' : 'expanded'} onToggleCollapse={() => setCollapsed((c) => !c)} />
       </aside>
@@ -128,7 +104,7 @@ export default function AppLayout() {
         className={`flex flex-col min-h-screen transition-[padding] duration-300 ease-in-out ${collapsed ? 'lg:pl-20' : 'lg:pl-72'}`}
         inert={drawerOpen ? '' : undefined}
       >
-        <header className="lg:hidden sticky z-40 bg-white/90 backdrop-blur border-b border-slate-200" style={{ top: toolbarHeight }}>
+        <header className="lg:hidden sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-slate-200">
           <div className="px-4 sm:px-6 h-14 flex items-center gap-3">
             <button
               ref={menuButtonRef}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listItemPhotos } from '../../api/services/itemsService';
 import { queryKeys } from '../../api/queryKeys';
+import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import PresignedImage from './PresignedImage';
 
 const PHOTOS_STALE_MS = 10 * 60 * 1000;
@@ -9,6 +10,20 @@ const PHOTOS_STALE_MS = 10 * 60 * 1000;
 const frame = 'aspect-[4/3] w-full rounded-2xl overflow-hidden border border-slate-200';
 
 export default function ItemPhotoGallery({ itemId, title, privacyShield = false }) {
+  const { isAdmin } = useCurrentUser();
+  
+  if (privacyShield && !isAdmin) {
+    return (
+      <div className={`${frame} flex flex-col items-center justify-center gap-2 bg-blue-50 px-6 text-center text-sm text-blue-900`} role="note">
+        <strong>Privacy Shield</strong>
+        Photos of IDs, wallets and documents are not shown online. Describe the item in your claim and staff will verify it in person.
+      </div>
+    );
+  }
+  return <PhotoGrid itemId={itemId} title={title} privacyShield={privacyShield} />;
+}
+
+function PhotoGrid({ itemId, title, privacyShield }) {
   const [selectedId, setSelectedId] = useState(null);
   const [revealed, setRevealed] = useState(false);
   const query = useQuery({

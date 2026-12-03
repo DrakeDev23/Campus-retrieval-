@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { REPORT_TYPE } from '../../constants/enums';
 import { ROUTES, reportNewPath } from '../../routes/paths';
-import { primaryButton, secondaryButton, linkClass } from '../../components/ui/styles';
+import { primaryButton, linkClass } from '../../components/ui/styles';
 
 const ACTIONS = [
   {

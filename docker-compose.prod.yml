@@ -1,0 +1,68 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+x-api: &api
+  build:
+    context: ./backend
+  image: campus-retrieval-api:${IMAGE_TAG:-latest}
+  env_file: ./backend/.env.production
+  environment:
+    ENVIRONMENT: ${ENVIRONMENT:-production}
+  networks: [internal]
+  restart: unless-stopped
+
+services:
+  migrate:
+    <<: *api
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    profiles: [ops]
+
+  retention:
+    <<: *api
+    command: ["python", "-m", "app.maintenance", "purge-photos", "--execute"]
+    restart: "no"
+    profiles: [ops]
+
+  api:
+    <<: *api
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      RUN_MIGRATIONS: "false"
+      FORWARDED_ALLOW_IPS: "*"
+      WEB_CONCURRENCY: "1"
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        BUILD_MODE: ${BUILD_MODE:-production}
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:?set VITE_CLERK_PUBLISHABLE_KEY}
+        VITE_API_BASE_URL: /api/v1
+    image: campus-retrieval-web:${IMAGE_TAG:-latest}
+    environment:
+      API_UPSTREAM: http://api:8000
+      CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-}
+    ports:
+      - "8080:8080"
+    networks: [internal]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  internal:

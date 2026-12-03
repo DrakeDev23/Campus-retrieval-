@@ -1,14 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ITEM_STATUS } from '../../constants/enums';
-import { ITEM_CATEGORY, categoryLabel } from '../../constants/catalog';
+import { categoryLabel } from '../../constants/catalog';
 import { itemDetailPath } from '../../routes/paths';
 import StatusBadge from '../../components/ui/StatusBadge';
 import ItemStatusBadge from './ItemStatusBadge';
 import { formatTimestamp } from './format';
 
 export default function ItemResultCard({ item, returnSearch }) {
-  const isSensitive = item.category === ITEM_CATEGORY.IDS_WALLETS;
+  const isSensitive = Boolean(item.is_sensitive);
   return (
     <li>
       <Link

@@ -10,6 +10,7 @@ from app.api.deps import get_current_user, require_admin
 from app.api.pagination import PageParams, page_params
 from app.api.v1.endpoints._helpers import optional_image, parse_form, queue_emails
 from app.core.database import get_db
+from app.core.rate_limit import user_rate_limit
 from app.models.enums import ReportStatus, ReportType
 from app.models.user import User
 from app.schemas.common import Page
@@ -21,7 +22,12 @@ router = APIRouter(tags=["Reports"])
 ReportOut = ReportAdminResponse | ReportResponse
 
 
-@router.post("/reports", status_code=status.HTTP_201_CREATED, response_model=ReportOut)
+@router.post(
+    "/reports",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ReportOut,
+    dependencies=[Depends(user_rate_limit("report", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
+)
 async def submit_report(
     background: BackgroundTasks,
     report_type: str = Form(...),
@@ -75,7 +81,12 @@ def cancel_report(report_id: uuid.UUID, user: User = Depends(get_current_user), 
     return reports.to_response(db, reports.cancel(db, user, report_id), user)
 
 
-@router.post("/reports/{report_id}/photos", status_code=status.HTTP_201_CREATED, response_model=PhotoResponse)
+@router.post(
+    "/reports/{report_id}/photos",
+    status_code=status.HTTP_201_CREATED,
+    response_model=PhotoResponse,
+    dependencies=[Depends(user_rate_limit("upload", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
+)
 async def add_report_photo(
     report_id: uuid.UUID,
     file: UploadFile = File(...),

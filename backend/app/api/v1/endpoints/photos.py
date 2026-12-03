@@ -7,9 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_admin
 from app.core.database import get_db
+from app.core.rate_limit import user_rate_limit
 from app.models.user import User
 from app.schemas.photo import PhotoResponse
 from app.services import items, photos, storage
+from app.services.common import is_admin
 
 router = APIRouter(tags=["Photos"])
 
@@ -17,10 +19,17 @@ router = APIRouter(tags=["Photos"])
 @router.get("/items/{item_id}/photos", response_model=list[PhotoResponse])
 def list_item_photos(item_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     item = items.visible_item(db, user, item_id)
-    return [photos.to_response(p) for p in photos.photos_for(db, item_id=item.id)]
+    if items.photos_hidden_for(user, item):
+        return []
+    return [photos.to_response(p, hide_internal=not is_admin(user)) for p in photos.photos_for(db, item_id=item.id)]
 
 
-@router.post("/items/{item_id}/photos", status_code=status.HTTP_201_CREATED, response_model=PhotoResponse)
+@router.post(
+    "/items/{item_id}/photos",
+    status_code=status.HTTP_201_CREATED,
+    response_model=PhotoResponse,
+    dependencies=[Depends(user_rate_limit("upload", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
+)
 async def upload_item_photo(
     item_id: uuid.UUID,
     file: UploadFile = File(...),
@@ -39,7 +48,7 @@ async def upload_item_photo(
 
 @router.get("/items/{item_id}/photos/{photo_id}", response_model=PhotoResponse)
 def get_item_photo(item_id: uuid.UUID, photo_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return photos.to_response(items.get_photo(db, user, item_id, photo_id))
+    return photos.to_response(items.get_photo(db, user, item_id, photo_id), hide_internal=not is_admin(user))
 
 
 @router.delete("/items/{item_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)

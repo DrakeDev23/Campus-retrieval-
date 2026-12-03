@@ -23,7 +23,7 @@ const EXTRA_STEP_DEFAULT =
 export default function ClerkSignInForm() {
   const { isLoaded, signIn, setActive } = useSignIn();
   const [values, setValues] = useState({ identifier: '', password: '' });
-  const [errors, setErrors] = useState({});
+  const [errors, setErrors] = useState();
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);

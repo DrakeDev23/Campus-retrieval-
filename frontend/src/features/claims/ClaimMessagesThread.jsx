@@ -14,7 +14,7 @@ import { safeStorage } from '../../utils/safeStorage';
 const POLL_MS = 10_000;
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function ClaimMessagesThread({ claimId }) {
+export default function ClaimMessagesThread({ claimId, closed = false }) {
   const id = useId();
   const { user } = useCurrentUser();
   const queryClient = useQueryClient();
@@ -41,17 +41,17 @@ export default function ClaimMessagesThread({ claimId }) {
 
   const count = query.data?.length ?? 0;
   const lastOtherMessage = [...(query.data || [])].reverse().find((m) => m.sender_user_id !== user.id);
-  const [hasNewReply, setHasNewReply] = useState(false);
+  const seenKey = `campus-retrieval:claim-seen:${claimId}`;
+  
+  const [seenAtOpen] = useState(() => safeStorage.get(seenKey));
+  const [dismissedId, setDismissedId] = useState(null);
+  const hasNewReply = Boolean(
+    lastOtherMessage && seenAtOpen && seenAtOpen !== lastOtherMessage.id && dismissedId !== lastOtherMessage.id,
+  );
 
   useEffect(() => {
-    if (!lastOtherMessage) return;
-    const key = `campus-retrieval:claim-seen:${claimId}`;
-    const seenId = safeStorage.get(key);
-    if (seenId && seenId !== lastOtherMessage.id) {
-      setHasNewReply(true);
-    }
-    safeStorage.set(key, lastOtherMessage.id);
-  }, [claimId, lastOtherMessage]);
+    if (lastOtherMessage) safeStorage.set(seenKey, lastOtherMessage.id);
+  }, [seenKey, lastOtherMessage]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -74,7 +74,7 @@ export default function ClaimMessagesThread({ claimId }) {
       {hasNewReply && (
         <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800" role="status">
           <span>New reply received</span>
-          <button type="button" onClick={() => setHasNewReply(false)} className="underline hover:text-blue-950">
+          <button type="button" onClick={() => setDismissedId(lastOtherMessage.id)} className="underline hover:text-blue-950">
             Dismiss
           </button>
         </div>
@@ -88,6 +88,7 @@ export default function ClaimMessagesThread({ claimId }) {
           ref={listRef}
           aria-label="Messages"
           aria-live="polite"
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard focusable
           tabIndex={0}
           className="max-h-96 overflow-y-auto space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
@@ -108,6 +109,11 @@ export default function ClaimMessagesThread({ claimId }) {
         </ol>
       )}
 
+      {closed ? (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600" role="note">
+          This claim is closed, so new messages cannot be sent.
+        </p>
+      ) : (
       <form onSubmit={submit} className="space-y-2">
         <label htmlFor={`${id}-draft`} className="sr-only">
           Write a message
@@ -136,6 +142,7 @@ export default function ClaimMessagesThread({ claimId }) {
         </div>
         <FormError error={send.error} />
       </form>
+      )}
     </div>
   );
 }

@@ -30,7 +30,7 @@ export default function ReportFormPage() {
 
   const [values, setValues] = useState({ title: '', description: '', location: '', reported_date: localToday(), category: '' });
   const [photo, setPhoto] = useState(null);
-  const [errors, setErrors] = useState({});
+  const [errors, setErrors] = useState();
 
   const mutation = useMutation({
     mutationFn: () =>

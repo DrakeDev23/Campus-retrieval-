@@ -19,7 +19,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import models
+from app import models  
 from app.core.clerk_auth import get_clerk_user_id
 from app.core.config import settings
 from app.core.database import Base, get_db
@@ -49,6 +49,15 @@ def jpeg_bytes() -> bytes:
 
 
 ELF_BYTES = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 120
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from app.core.rate_limit import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture
@@ -90,7 +99,12 @@ def _fake_clerk_user_id(request: Request) -> str:
 
 
 @pytest.fixture
-def client(Session, s3, emails):
+def client(Session, s3, emails, monkeypatch):
+    from app.core import database
+
+    
+    monkeypatch.setattr(database, "engine", Session.kw["bind"])
+
     def override_get_db():
         db = Session()
         try:

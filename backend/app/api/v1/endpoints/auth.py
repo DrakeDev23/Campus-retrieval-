@@ -47,9 +47,9 @@ def _provision(db: Session, clerk_user_id: str) -> User:
         profile = clerk_users.fetch_clerk_profile(clerk_user_id)
     except clerk_users.ClerkUnavailable as exc:
         logger.error("Cannot provision %s: %s", clerk_user_id, exc)
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Your profile could not be set up right now. Try again shortly.")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Your profile could not be set up right now. Try again shortly.") from exc
     except clerk_users.ClerkUserHasNoVerifiedEmail:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "A verified email address is required to use this system.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "A verified email address is required to use this system.") from None
 
     user = User(
         clerk_user_id=profile.clerk_user_id,
@@ -68,7 +68,7 @@ def _provision(db: Session, clerk_user_id: str) -> User:
         if existing:
             return existing
         logger.warning("Provisioning conflict for %s (email or student ID already in use)", clerk_user_id)
-        raise HTTPException(status.HTTP_409_CONFLICT, "This email or student ID is already linked to another account. Contact the campus lost-and-found office.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "This email or student ID is already linked to another account. Contact the campus lost-and-found office.") from None
     db.refresh(user)
     logger.info("Provisioned local user %s (role %s) for Clerk user %s", user.id, user.role, clerk_user_id)
     return user

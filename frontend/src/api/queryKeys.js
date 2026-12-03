@@ -5,6 +5,7 @@ export const queryKeys = {
   users: {
     all: ['users'],
     me: ['users', 'me'],
+    list: (params) => ['users', 'list', params],
     myReports: (params) => ['users', 'me', 'reports', params],
     myClaims: (params) => ['users', 'me', 'claims', params],
   },

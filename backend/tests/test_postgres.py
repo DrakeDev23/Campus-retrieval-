@@ -20,7 +20,7 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from app import models
+from app import models  
 from app.core.database import Base, make_engine
 from app.models.claim import Claim
 from app.models.claim_status_history import ClaimStatusHistory
@@ -208,3 +208,49 @@ def test_simultaneous_approvals_of_different_claims_have_one_winner(Session, wor
             db.execute(text("UPDATE claims SET claim_status='pending_review', review_note=NULL"))
             db.execute(text("UPDATE items SET item_status='active'"))
             db.commit()
+
+
+def test_0002_backfills_sensitivity_from_category(engine):
+    """Rows created before migration 0002 get is_sensitive from their category."""
+    cfg = _alembic_config()
+    command.downgrade(cfg, "0001")
+    admin_id, ids_item, phone_item = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, clerk_user_id, email, role, is_active, created_at, updated_at) VALUES (:i, 'mig', 'mig@campus.edu', 'administrator', true, now(), now())"), {"i": admin_id})
+        for item_id, category in ((ids_item, "IDs & Wallets"), (phone_item, "phone")):
+            conn.execute(
+                text("INSERT INTO items (id, reported_by_user_id, category, title, item_status, created_at, updated_at) VALUES (:i, :u, :c, 't', 'active', now(), now())"),
+                {"i": item_id, "u": admin_id, "c": category},
+            )
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        flags = dict(conn.execute(text("SELECT id, is_sensitive FROM items")).all())
+    assert flags == {ids_item: True, phone_item: False}
+    with engine.begin() as conn:
+        conn.execute(text("TRUNCATE items, users CASCADE"))
+
+
+def test_upgrade_waits_for_the_migration_lock(engine):
+    """alembic/env.py takes a PostgreSQL advisory lock before migrating, so containers that start
+    together run `alembic upgrade head` one after another. Hold the lock here and check that an
+    upgrade in another process waits for it, then finishes once it is released."""
+    import subprocess
+    import sys
+
+    command.downgrade(_alembic_config(), "base")
+    lock_key = 0x436C6631
+    holder = engine.connect()
+    holder.execute(text("SELECT pg_advisory_lock(:k)"), {"k": lock_key})
+    proc = subprocess.Popen([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND_DIR,
+                            env={**os.environ, "DATABASE_URL": URL}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        time.sleep(4)
+        assert proc.poll() is None, proc.communicate()[0]  
+        assert "items" not in inspect(engine).get_table_names()  
+    finally:
+        holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": lock_key})
+        holder.close()
+    output = proc.communicate(timeout=120)[0]
+    assert proc.returncode == 0, output
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"

@@ -22,6 +22,8 @@ class ItemSummary(ORMModel):
     created_at: UtcDatetime
     updated_at: UtcDatetime
     primary_photo: PrimaryPhoto | None = None
+    is_sensitive: bool = False
+    """True for ID, wallet and document items. Students get no photos and masked text for these."""
 
 
 class ItemAdminSummary(ItemSummary):

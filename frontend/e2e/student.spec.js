@@ -1,0 +1,92 @@
+import { ADMIN, ALICE, BOB, PNG, apiAs, createItem, expect, submitClaimApi, test } from './fixtures.js';
+
+test('signed-out visitors are sent to sign in and the API rejects anonymous calls', async ({ page }) => {
+  await page.goto('/browse-found-items');
+  await expect(page).toHaveURL(/\/login/);
+  const anon = await apiAs(null);
+  expect((await anon.get('items')).status).toBe(401);
+});
+
+test('student searches, opens an item, submits and withdraws a claim', async ({ signedIn }) => {
+  await createItem({ title: 'Black Smartphone' });
+  await createItem({ title: 'Blue Hydro Flask', category: 'bottles' });
+  const page = await signedIn(ALICE);
+
+  await page.goto('/browse-found-items');
+  await page.getByRole('searchbox').first().fill('smartphone');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('link', { name: /Black Smartphone/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Blue Hydro Flask/ })).toHaveCount(0);
+
+  await page.getByRole('link', { name: /Black Smartphone/ }).click();
+  await page.getByRole('link', { name: 'Claim this item' }).click();
+  await page.getByLabel(/Why is this yours/).fill('It has my initials scratched under the case.');
+  await page.getByRole('button', { name: 'Submit claim' }).click();
+  await expect(page).toHaveURL(/\/claims\/[0-9a-f-]{36}/);
+
+  await page.getByRole('button', { name: 'Withdraw claim' }).click();
+  await page
+    .getByRole('button', { name: /^Withdraw/ })
+    .last()
+    .click();
+  await expect(page.getByText('Claim withdrawn.')).toBeVisible();
+  await expect(page.getByRole('note')).toContainText('new messages cannot be sent');
+});
+
+test('claim form validates the message before calling the server', async ({ signedIn }) => {
+  const item = await createItem();
+  const page = await signedIn(ALICE);
+  await page.goto(`/browse-found-items/${item.id}/claim`);
+  await page.getByLabel(/Why is this yours/).fill('short');
+  await page.getByRole('button', { name: 'Submit claim' }).click();
+  await expect(page.getByText('Write at least 10 characters.')).toBeVisible();
+  const api = await apiAs(ALICE);
+  expect((await api.get('users/me/claims')).body.total).toBe(0);
+});
+
+test('ID and wallet items: no photos and masked numbers for students, full view for staff', async ({ signedIn }) => {
+  const item = await createItem({ title: 'Student ID 2024009999', category: 'ids_wallets', description: 'Card number 2024009999.' });
+  const admin = await apiAs(ADMIN);
+  expect((await admin.upload(`items/${item.id}/photos`, { name: 'id.png', mimeType: 'image/png', buffer: PNG })).status).toBe(201);
+
+  const student = await apiAs(ALICE);
+  const detail = (await student.get(`items/${item.id}`)).body;
+  expect(detail.primary_photo).toBeNull();
+  expect(detail.description).toBe('Card number [hidden].');
+  expect((await student.get(`items/${item.id}/photos`)).body).toEqual([]);
+  expect((await admin.get(`items/${item.id}`)).body.primary_photo).not.toBeNull();
+
+  const page = await signedIn(ALICE);
+  await page.goto(`/browse-found-items/${item.id}`);
+  await expect(page.getByRole('note')).toContainText('Privacy Shield');
+  await expect(page.getByRole('img')).toHaveCount(0);
+  await expect(page.getByText('2024009999')).toHaveCount(0);
+});
+
+test('students cannot use the admin portal or admin APIs, or read other students claims', async ({ signedIn }) => {
+  const item = await createItem();
+  const aliceClaim = await submitClaimApi(ALICE, item.id);
+  const bob = await apiAs(BOB);
+  for (const path of ['users', 'reports', `items/${item.id}/claims`]) expect((await bob.get(path)).status, path).toBe(403);
+  for (const path of [`claims/${aliceClaim.id}`, `claims/${aliceClaim.id}/messages`, `claims/${aliceClaim.id}/status-history`]) {
+    expect((await bob.get(path)).status, path).toBe(403);
+  }
+  expect((await bob.post(`claims/${aliceClaim.id}/messages`, { content: 'hi' })).status).toBe(403);
+
+  const page = await signedIn(BOB);
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Access restricted' })).toBeVisible();
+  await page.goto(`/claims/${aliceClaim.id}`);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText(aliceClaim.claim_message)).toHaveCount(0);
+});
+
+test('student deletes their account and is signed out', async ({ signedIn }) => {
+  const page = await signedIn(ALICE);
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Delete my account' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  const api = await apiAs(ALICE);
+  expect((await api.get('auth/me')).status).toBe(403);
+});

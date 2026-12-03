@@ -26,7 +26,9 @@ def _sqlalchemy_url(url: str) -> str:
 
 
 def make_engine(url: str) -> Engine:
-    return create_engine(_sqlalchemy_url(url), pool_pre_ping=True)
+    url = _sqlalchemy_url(url)
+    connect_args = {"connect_timeout": settings.DB_CONNECT_TIMEOUT_SECONDS} if url.startswith("postgresql+psycopg://") else {}
+    return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
 
 engine = make_engine(settings.DATABASE_URL)

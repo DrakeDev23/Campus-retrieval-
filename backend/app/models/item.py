@@ -1,12 +1,24 @@
+import re
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, Uuid, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.models.enums import ItemStatus, sql_in
 from app.models.user import _utcnow
+
+
+_SENSITIVE_CATEGORIES = frozenset(
+    {"ids_wallets", "ids", "id", "id_cards", "student_ids", "wallets", "wallet", "cards", "documents"}
+)
+
+
+def is_sensitive_category(category: str | None) -> bool:
+    """Items that can carry personal identity data (PM spec §4.2 Privacy Shield, DEV-104)."""
+    normalized = re.sub(r"[^a-z0-9]+", "_", (category or "").lower()).strip("_")
+    return normalized in _SENSITIVE_CATEGORIES
 
 
 class Item(Base):
@@ -38,3 +50,5 @@ class Item(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_sensitive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    """Derived from `category` by is_sensitive_category() whenever the category is set."""

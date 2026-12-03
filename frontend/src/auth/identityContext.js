@@ -10,6 +10,5 @@ export function useIdentity() {
 
 export const IDENTITY_MODE = Object.freeze({
   CLERK: 'clerk',
-  MOCK: 'mock',
   UNCONFIGURED: 'unconfigured',
 });

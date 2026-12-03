@@ -9,6 +9,7 @@ from app.api.deps import get_current_user, require_admin
 from app.api.pagination import PageParams, page_params
 from app.api.v1.endpoints._helpers import queue_emails
 from app.core.database import get_db
+from app.core.rate_limit import user_rate_limit
 from app.models.enums import ItemStatus
 from app.models.user import User
 from app.schemas.claim import ClaimAdminResponse
@@ -18,6 +19,7 @@ from app.services import claims, items
 from app.services.common import is_admin
 
 router = APIRouter(tags=["Items"])
+search_limit = Depends(user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE"))
 ItemOut = ItemAdminDetail | ItemDetail
 
 
@@ -50,12 +52,12 @@ def _query_params(
     }
 
 
-@router.get("/items", response_model=Page)
+@router.get("/items", response_model=Page, dependencies=[search_limit])
 def list_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _search(user, db, paging=paging, **q)
 
 
-@router.get("/items/search", response_model=Page)
+@router.get("/items/search", response_model=Page, dependencies=[search_limit])
 def search_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _search(user, db, paging=paging, **q)
 

@@ -1,5 +1,6 @@
 import pytest
 from httpx import AsyncClient, ASGITransport
+from app.core.config import settings
 from app.main import app
 
 
@@ -21,7 +22,7 @@ async def test_api_v1_health():
     data = response.json()
     assert data["status"] == "healthy"
     assert data["version"] == "0.1.0"
-    assert data["environment"] == "development"
+    assert data["environment"] == settings.ENVIRONMENT
     assert "timestamp" in data
 
 

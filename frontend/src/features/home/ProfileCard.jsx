@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { updateMe } from '../../api/services/usersService';
+import { deleteMyAccount, updateMe } from '../../api/services/usersService';
 import { queryKeys } from '../../api/queryKeys';
 import { invalidateKeys } from '../../api/invalidate';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
@@ -8,14 +8,15 @@ import { ROLE_LABEL } from '../../constants/enums';
 import Field from '../../components/ui/Field';
 import FormError from '../../components/ui/FormError';
 import { fieldErrorsFrom } from '../../components/ui/formErrors';
-import { fieldClass, primaryButton, secondaryButton } from '../../components/ui/styles';
+import ConfirmDialog from '../../components/ui/ConfirmDialog';
+import { dangerButton, fieldClass, primaryButton, secondaryButton } from '../../components/ui/styles';
 import { Mail, User } from './icons';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const NAME_MAX = 255;
 
 export default function ProfileCard() {
-  const { user } = useCurrentUser();
+  const { user, signOut, isStudent } = useCurrentUser();
   const [editing, setEditing] = useState(false);
   const memberSince = user.created_at ? dateFormat.format(new Date(user.created_at)) : null;
   const name = [user.first_name, user.last_name].filter(Boolean).join(' ');
@@ -65,7 +66,43 @@ export default function ProfileCard() {
           )}
         </dl>
       )}
+      {isStudent && !editing && <DeleteAccount signOut={signOut} />}
     </section>
+  );
+}
+
+function DeleteAccount({ signOut }) {
+  const [open, setOpen] = useState(false);
+  const mutation = useMutation({
+    mutationFn: deleteMyAccount,
+    onSuccess: () => signOut(),
+  });
+
+  return (
+    <div className="mt-6 border-t border-slate-100 pt-4">
+      <h3 className="text-sm font-semibold text-slate-900">Delete account</h3>
+      <p className="mt-1 text-xs text-slate-600">
+        Removes your name, email and student ID from this system and withdraws your pending claims and reports. This cannot be undone.
+      </p>
+      <button type="button" className={`${dangerButton} mt-3`} onClick={() => setOpen(true)}>
+        Delete my account
+      </button>
+      <ConfirmDialog
+        open={open}
+        title="Delete your account?"
+        confirmLabel="Delete account"
+        tone="danger"
+        busy={mutation.isPending}
+        onConfirm={() => mutation.mutate()}
+        onCancel={() => {
+          setOpen(false);
+          mutation.reset();
+        }}
+      >
+        <p>Your personal details are erased and you will be signed out. Items you reported stay in the catalog without your name.</p>
+        <FormError error={mutation.error} />
+      </ConfirmDialog>
+    </div>
   );
 }
 
@@ -74,7 +111,7 @@ function NameForm({ user, onDone }) {
   const queryClient = useQueryClient();
   const [firstName, setFirstName] = useState(user.first_name || '');
   const [lastName, setLastName] = useState(user.last_name || '');
-  const [errors, setErrors] = useState({});
+  const [errors, setErrors] = useState();
 
   const mutation = useMutation({
     mutationFn: (changes) => updateMe(changes),

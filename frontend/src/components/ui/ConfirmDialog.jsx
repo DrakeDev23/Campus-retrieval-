@@ -15,7 +15,9 @@ export default function ConfirmDialog({
   const titleId = useId();
   const confirmRef = useRef(null);
   const latest = useRef({ busy, onCancel });
-  latest.current = { busy, onCancel };
+  useEffect(() => {
+    latest.current = { busy, onCancel };
+  });
 
   useEffect(() => {
     if (!open) return undefined;
