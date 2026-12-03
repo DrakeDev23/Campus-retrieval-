@@ -10,14 +10,14 @@ not implemented.
 
 ## Technology Stack
 
-- **Runtime & Language:** Python 3.11+
+- **Runtime & Language:** Python 3.12 (Docker image); 3.11+ supported
 - **API Framework:** FastAPI
 - **Data Validation & Settings:** Pydantic v2 & Pydantic-Settings
 - **ORM, Database & Migrations:** SQLAlchemy 2, PostgreSQL (Neon), Alembic
 - **Storage:** AWS S3 via boto3, upload type detection with python-magic (libmagic)
 - **Email:** Resend
 - **Server:** Uvicorn (ASGI)
-- **Testing:** Pytest, HTTPX, moto (in-memory S3)
+- **Testing & linting:** Pytest, HTTPX, moto (in-memory S3), Ruff
 
 ## Application Structure
 
@@ -25,8 +25,10 @@ not implemented.
 backend/
 ├── alembic.ini, alembic/           # Migrations (versions/0001_initial_schema.py is the baseline)
 ├── app/
-│   ├── main.py                     # App, CORS, error handlers, router
-│   ├── core/                       # config, database session, Clerk token check, error envelope
+│   ├── main.py                     # App, startup config check, logging, CORS, middleware, router
+│   ├── maintenance.py              # `python -m app.maintenance purge-photos` (retention)
+│   ├── core/                       # config, database, Clerk token check, errors, rate limit,
+│   │                               # request-ID/security-header middleware, logging
 │   ├── api/
 │   │   ├── deps.py                 # get_current_user, require_admin, require_student
 │   │   ├── pagination.py           # page / page_size (max 50)
@@ -34,10 +36,12 @@ backend/
 │   ├── models/                     # One SQLAlchemy model per table, enums.py for status values
 │   ├── schemas/                    # Pydantic request/response models (student vs admin views)
 │   └── services/                   # Business logic: reports, items, claims, messages, storage,
-│                                   # photos, email, qr, clerk_users
-├── tests/                          # pytest suites (test_postgres.py needs TEST_DATABASE_URL)
-├── Dockerfile
-└── requirements.txt
+│                                   # photos, email, qr, clerk_users, accounts
+├── tests/                          # pytest suites; e2e_app.py is the browser-test server
+├── Dockerfile                      # `runtime` (default) and `test` targets
+├── docker-entrypoint.sh            # migrations (optional) + uvicorn with proxy headers
+├── requirements.txt                # runtime dependencies only
+└── requirements-dev.txt            # + pytest, anyio, moto, ruff
 ```
 
 ## Getting Started
@@ -52,8 +56,9 @@ cp frontend/.env.example frontend/.env
 docker compose up --build
 ```
 
-The backend container runs `alembic upgrade head` and then uvicorn on port 8000. Compose starts a
-local PostgreSQL; set `COMPOSE_DATABASE_URL` to use Neon instead.
+The backend container runs `alembic upgrade head` and then uvicorn on port 8000, with
+`ENVIRONMENT=development`. Compose starts a local PostgreSQL; set `COMPOSE_DATABASE_URL` to use
+Neon instead.
 
 ### Without Docker (venv)
 
@@ -62,13 +67,13 @@ libmagic must be installed (`apt install libmagic1`, `pacman -S file`, `brew ins
 ```bash
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt          # runtime + test/lint tools
 cp .env.example .env                       # then edit
 alembic upgrade head                       # create or update the schema
 uvicorn app.main:app --reload --host localhost --port 8000
 ```
 
-- Swagger UI: `http://localhost:8000/api/v1/docs`
+- Swagger UI (development only): `http://localhost:8000/api/v1/docs`
 - Health: `http://localhost:8000/api/v1/health`
 
 The Vite dev proxy targets `http://localhost:8000`. On machines where `localhost` resolves to
@@ -88,19 +93,70 @@ alembic revision --autogenerate -m "describe change"  # after editing app/models
 The baseline revision keeps an existing `users` table, so databases created by the earlier
 `create_all` startup code upgrade in place.
 
-### Tests
+Concurrent `alembic upgrade head` runs (several containers starting at once) are serialized by a
+PostgreSQL advisory lock in `alembic/env.py`.
+
+### Tests and lint
 
 ```bash
+ruff check .
 pytest
-# PostgreSQL-only tests (migrations, constraints, claim approval race). The database is wiped:
+# PostgreSQL-only tests (migrations, the advisory lock, constraints, claim approval race).
+# The database is wiped:
 TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/campus_retrieval_test pytest
+DATABASE_URL=$TEST_DATABASE_URL alembic upgrade head && DATABASE_URL=$TEST_DATABASE_URL alembic check
 ```
+
+In Docker, on the same Python as production: `docker build --target test -t campus-api-test . &&
+docker run --rm -e TEST_DATABASE_URL=... campus-api-test`.
+
+`tests/e2e_app.py` is the server for the frontend's Playwright tests (`frontend/README.md`). It
+replaces Clerk with fixture tokens and S3 with moto, refuses to start in staging or production,
+and is not copied into the runtime image.
 
 ## Configuration
 
 Every setting is listed in `.env.example` and defined in `app/core/config.py`. Secrets (Clerk
 secret key, AWS keys, Resend key, `QR_SIGNING_SECRET`) stay server-side and are never sent to the
 frontend.
+
+With `ENVIRONMENT=staging` or `production` the app refuses to start unless:
+
+- `DEBUG=false` and `RATE_LIMIT_ENABLED=true`;
+- `QR_SIGNING_SECRET` is at least 32 characters and not the default;
+- `CLERK_JWKS_URL` is https and `CLERK_SECRET_KEY` is set; production needs `sk_live_` and a
+  JWKS URL that is not a `*.clerk.accounts.dev` development instance (staging may use test keys);
+- every `BACKEND_CORS_ORIGINS` entry is an https origin that is not localhost or `*`;
+- `DATABASE_URL` is PostgreSQL, not localhost or the default, and not `postgres/postgres`;
+- `AWS_S3_BUCKET` and `AWS_REGION` are set, AWS keys are both set or both empty (role), any
+  `AWS_S3_ENDPOINT_URL` is https and not localhost, and the presigned URL TTL is 60–3600 s;
+- `RESEND_API_KEY` is set and `EMAIL_FROM` uses a real (non-`example.*`) domain.
+
+The error lists every problem by setting name and never prints the values. In those
+environments `/api/v1/docs`, `/redoc` and `/openapi.json` are disabled and responses carry
+`Strict-Transport-Security`.
+
+## Deployment
+
+The runtime image (`docker build ./backend`) contains only `app/`, `alembic/` and runtime
+dependencies, runs as uid 10001, and defaults to `ENVIRONMENT=production`.
+`docker-entrypoint.sh`:
+
+- runs `alembic upgrade head` first unless `RUN_MIGRATIONS=false`. Production compose uses a
+  separate `migrate` job and sets it to false;
+- starts uvicorn with `--proxy-headers --forwarded-allow-ips "$FORWARDED_ALLOW_IPS"` (default
+  `127.0.0.1`). Set it to the reverse proxy's address, or `*` only when the API port is reachable
+  solely from the proxy, as in `docker-compose.prod.yml`; otherwise clients can spoof
+  `X-Forwarded-For` and evade rate limits;
+- logs to stdout. App logs (including one access line per request with request ID, method, path,
+  status and duration, never query strings) use `LOG_LEVEL`.
+
+Health: `/api/v1/health` (liveness, no dependencies) and `/api/v1/health/ready` (503 if the
+database does not answer). The image's `HEALTHCHECK` uses the readiness endpoint.
+
+Retention: schedule `python -m app.maintenance purge-photos --execute` daily (cron, a platform
+scheduler, or `docker compose -f docker-compose.prod.yml run --rm retention`). Without
+`--execute` it only reports what it would delete.
 
 ## Authentication and roles
 
@@ -133,15 +189,31 @@ for other roles.
   Approving a claim sets the item to `claimed` and rejects other pending claims with the note
   "Competing claim approved"; a concurrent second approval gets 409. Students never receive
   `review_note`, reviewer IDs or history notes.
-- **Item status:** manual transitions are `active -> archived` (pending claims are rejected) and
-  `claimed -> resolved` (handover confirmed; the approved claim becomes `closed`). Anything else is 422.
+- **Item status:** manual transitions are `active -> archived` (pending claims are rejected),
+  `claimed -> resolved` (handover confirmed; the approved claim becomes `closed`) and
+  `claimed -> active` (not collected: the approved claim becomes `rejected`, the claimant is
+  emailed, and the item can be claimed again). Anything else is 422.
+- **Messages:** threads on `withdrawn` or `closed` claims accept no new messages (409). An
+  administrator's message emails the claimant without the message text.
+- **Privacy shield:** items whose category is an ID, wallet, card or document category
+  (`items.is_sensitive`) never return photos to students, and 9–10 digit numbers in their text are
+  replaced with `[hidden]`. Students' keyword search does not match their free text.
+- **Accounts:** `PATCH /users/{id}/status` (admin) deactivates or reactivates an account and
+  withdraws its pending claims and reports. `DELETE /users/me` (student) anonymises the local
+  record; the Clerk identity must be deleted in Clerk separately.
 - **Photos:** max 5 MB (413), JPEG/PNG/WebP detected from the bytes (415 otherwise), private
   objects with SSE-S3, 15-minute presigned GET URLs. An upload is deleted from S3 if the database
   write fails.
-- **Email:** sent after commit via `BackgroundTasks`. Failures are logged and never affect the
-  response. Staff notes and message contents are never included. Without `RESEND_API_KEY`
-  emails are only logged.
+- **Email:** sent after commit via `BackgroundTasks`, retried up to `EMAIL_MAX_ATTEMPTS` times.
+  Failures are logged (subject only, never the recipient) and never affect the response. Staff
+  notes and message contents are never included. Without `RESEND_API_KEY` emails are only
+  logged. There is no persistent queue: messages are lost if every attempt fails or the process
+  stops first.
 - **QR:** `GET /claims/{id}/qr` returns a signed, informational reference for approved claims only.
   The admin claim view shows the same `pickup_reference` so staff can match it at the desk.
-- **Not built:** rate limiting (security-design.md §7.10 marks thresholds as proposals) and
-  `PATCH /users/me` fields beyond first and last name (the schema has no phone column).
+- **Rate limiting:** per user for search, claims, messages, reports and uploads, and per client
+  address for the whole API (429 with `Retry-After`). Counters are in process memory, so each
+  worker and replica counts separately. Requests whose `Content-Length` exceeds the upload limit
+  are rejected with 413 before parsing.
+- **Not built:** `PATCH /users/me` fields beyond first and last name (the schema has no phone
+  column).

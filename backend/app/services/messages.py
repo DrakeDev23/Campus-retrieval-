@@ -10,10 +10,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.claim_message import ClaimMessage
+from app.models.enums import ClaimStatus
+from app.models.item import Item
 from app.models.user import User
 from app.schemas.claim_message import MessageCreate, MessageResponse
 from app.services import claims
-from app.services.common import users_by_id
+from app.services import email as notifications
+from app.services.common import conflict, is_admin, users_by_id
+
+_CLOSED_THREAD_STATUSES = {ClaimStatus.WITHDRAWN, ClaimStatus.CLOSED}
 
 
 def _response(message: ClaimMessage, sender: User | None) -> MessageResponse:
@@ -36,9 +41,19 @@ def list_messages(db: Session, viewer: User, claim_id: uuid.UUID) -> list[Messag
     return [_response(m, senders.get(m.sender_user_id)) for m in rows]
 
 
-def post_message(db: Session, viewer: User, claim_id: uuid.UUID, body: MessageCreate) -> MessageResponse:
+def post_message(db: Session, viewer: User, claim_id: uuid.UUID, body: MessageCreate) -> tuple[MessageResponse, list]:
+    """Returns the message and the emails to send. Only an administrator's message notifies the
+    claimant; the body is never put in the email (security-design.md §11)."""
     claim = claims.get_for(db, viewer, claim_id)
+    if claim.claim_status in _CLOSED_THREAD_STATUSES:
+        raise conflict(f"This claim is {claim.claim_status}; its message thread is closed.")
     message = ClaimMessage(claim_id=claim.id, sender_user_id=viewer.id, content=body.content)
     db.add(message)
     db.commit()
-    return _response(message, viewer)
+    emails = []
+    if is_admin(viewer):
+        claimant = db.get(User, claim.claimant_user_id)
+        item = db.get(Item, claim.item_id)
+        if claimant is not None and claimant.is_active and claimant.deleted_at is None and item is not None:
+            emails.append(notifications.claim_message_received(claimant.email, item.title))
+    return _response(message, viewer), emails

@@ -52,12 +52,10 @@ export default function Hero() {
               <span className="block mt-2 text-slate-600">We'll help you find it.</span>
             </h1>
 
-            {/* Supporting text - recognition over recall */}
             <p className="text-base sm:text-lg text-slate-600 max-w-2xl leading-relaxed">
               Search the official found items catalog, report lost belongings, and track your claims with Campus Security.
             </p>
 
-            {/* Primary CTAs - unmistakable focal point, Fitts's law (large touch targets) */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
               <button
                 type="button"

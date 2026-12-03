@@ -4,14 +4,16 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.item import Item
 from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
 from app.schemas.photo import PhotoResponse, PrimaryPhoto
 from app.services import storage
+from app.services.common import conflict
 
 
 @contextmanager
@@ -46,6 +48,9 @@ def add_photo(
         raise ValueError("exactly one parent is required")
     report_id = report.id if report else None
     item_id = item.id if item else None
+    existing = db.scalar(select(func.count()).select_from(ItemPhoto).where(_parent_filter(report_id, item_id)))
+    if existing >= settings.MAX_PHOTOS_PER_PARENT:
+        raise conflict(f"At most {settings.MAX_PHOTOS_PER_PARENT} photos can be attached.")
     prefix = "reports" if report else "items"
 
     has_primary = db.scalar(select(ItemPhoto.id).where(_parent_filter(report_id, item_id), ItemPhoto.is_primary).limit(1))
@@ -81,11 +86,13 @@ def photos_for(db: Session, *, report_id: uuid.UUID | None = None, item_id: uuid
     )
 
 
-def to_response(photo: ItemPhoto) -> PhotoResponse:
-    return PhotoResponse.model_validate(
-        {**{c: getattr(photo, c) for c in PhotoResponse.model_fields if c != "presigned_url"},
-         "presigned_url": storage.presigned_get_url(photo.s3_object_key)}
-    )
+def to_response(photo: ItemPhoto, *, hide_internal: bool = False) -> PhotoResponse:
+    """hide_internal: strip the S3 key and uploader's filename (catalog photos shown to students)."""
+    data = {c: getattr(photo, c) for c in PhotoResponse.model_fields if c != "presigned_url"}
+    if hide_internal:
+        data["s3_object_key"] = None
+        data["original_filename"] = None
+    return PhotoResponse.model_validate({**data, "presigned_url": storage.presigned_get_url(photo.s3_object_key)})
 
 
 def primary_photos(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, PrimaryPhoto]:

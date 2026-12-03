@@ -1,3 +1,5 @@
+> **Historical design notes.** This file describes an earlier stage of the frontend and is not kept up to date. Commands, ports, routes and deployment steps here may be wrong. `frontend/README.md` is the current reference.
+
 # UI/UX Polish Checklist
 
 ## Completed Polish Items

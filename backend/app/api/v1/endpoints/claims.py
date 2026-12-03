@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_admin, require_student
 from app.api.v1.endpoints._helpers import queue_emails
 from app.core.database import get_db
+from app.core.rate_limit import user_rate_limit
 from app.models.item import Item
 from app.models.user import User
 from app.schemas.claim import (
@@ -26,7 +27,12 @@ router = APIRouter(tags=["Claims"])
 ClaimOut = ClaimAdminResponse | ClaimPublicResponse
 
 
-@router.post("/claims", status_code=status.HTTP_201_CREATED, response_model=ClaimPublicResponse)
+@router.post(
+    "/claims",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ClaimPublicResponse,
+    dependencies=[Depends(user_rate_limit("claim", "RATE_LIMIT_WRITE_PER_MINUTE"))],
+)
 def submit_claim(body: ClaimCreate, background: BackgroundTasks, student: User = Depends(require_student), db: Session = Depends(get_db)):
     claim, item, emails = claims.create(db, student, body)
     queue_emails(background, emails)

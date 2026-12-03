@@ -10,12 +10,14 @@ import CatalogPanel from './CatalogPanel';
 import ClaimsReviewQueue from './ClaimsReviewQueue';
 import HandoverQueue from './HandoverQueue';
 import ReportReviewQueue from './ReportReviewQueue';
+import UsersPanel from './UsersPanel';
 
 const TABS = [
   { id: ADMIN_TAB.REPORTS, label: 'Pending reports', Panel: ReportReviewQueue, countKey: 'reports' },
   { id: ADMIN_TAB.CLAIMS, label: 'Claims review', Panel: ClaimsReviewQueue, countKey: 'claims' },
   { id: ADMIN_TAB.HANDOVER, label: 'Handover', Panel: HandoverQueue, countKey: 'handover' },
   { id: ADMIN_TAB.CATALOG, label: 'Catalog', Panel: CatalogPanel, countKey: null },
+  { id: ADMIN_TAB.USERS, label: 'Users', Panel: UsersPanel, countKey: null },
 ];
 
 export default function AdminHomePage() {
@@ -58,9 +60,11 @@ export default function AdminHomePage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-bold text-slate-900">Admin portal</h1>
-        <p className="mt-1 text-sm text-slate-600">Review reports, verify claims, confirm handovers, and manage catalog items.</p>
+        <p className="mt-1 text-sm text-slate-600">Review reports, verify claims, confirm handovers, manage catalog items, and manage accounts.</p>
       </header>
 
+      
+      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- focus is managed on the tabs (roving tabindex) */}
       <div role="tablist" aria-label="Admin sections" className="flex flex-wrap gap-2 border-b-2 border-slate-200" onKeyDown={onKeyDown}>
         {TABS.map((tab) => {
           const selected = tab.id === current.id;

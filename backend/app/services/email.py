@@ -9,6 +9,7 @@ Rules:
 """
 
 import logging
+import time
 from dataclasses import dataclass
 
 import resend
@@ -33,15 +34,27 @@ def _title(value: str) -> str:
     return value if len(value) <= _MAX_TITLE else value[: _MAX_TITLE - 1] + "…"
 
 
-def deliver(email: Email) -> None:
+def deliver(email: Email) -> bool:
+    """Send with a bounded number of attempts. Never raises: a provider outage must not turn a
+    committed business action into an error. Returns whether the message was accepted.
+    Recipient addresses are not logged on failure."""
+    if email.to.endswith(".invalid"):  
+        return False
     if not settings.RESEND_API_KEY:
-        logger.info("Email not sent (RESEND_API_KEY unset): %r to %s", email.subject, email.to)
-        return
-    try:
-        resend.api_key = settings.RESEND_API_KEY
-        resend.Emails.send({"from": settings.EMAIL_FROM, "to": [email.to], "subject": email.subject, "text": email.text})
-    except Exception as exc:
-        logger.warning("Email delivery failed (%s) for %r", type(exc).__name__, email.subject)
+        logger.info("Email not sent (RESEND_API_KEY unset): %r", email.subject)
+        return False
+    attempts = max(1, settings.EMAIL_MAX_ATTEMPTS)
+    for attempt in range(1, attempts + 1):
+        try:
+            resend.api_key = settings.RESEND_API_KEY
+            resend.Emails.send({"from": settings.EMAIL_FROM, "to": [email.to], "subject": email.subject, "text": email.text})
+            return True
+        except Exception as exc:
+            logger.warning("Email delivery failed (%s) attempt %d/%d for %r", type(exc).__name__, attempt, attempts, email.subject)
+            if attempt < attempts:
+                time.sleep(settings.EMAIL_RETRY_DELAY_SECONDS * attempt)
+    logger.error("Email gave up after %d attempts: %r", attempts, email.subject)
+    return False
 
 
 def report_submitted(to: str, report_title: str, report_type: str) -> Email:
@@ -73,3 +86,15 @@ def claim_approved(to: str, item_title: str) -> Email:
 
 def claim_rejected(to: str, item_title: str) -> Email:
     return Email(to, "Update on your claim", f"Your claim for \"{_title(item_title)}\" was not approved.{_FOOTER}")
+
+
+def claim_message_received(to: str, item_title: str) -> Email:
+    return Email(to, "New message about your claim", f"Staff sent you a message about your claim for \"{_title(item_title)}\". Sign in to read and reply.{_FOOTER}")
+
+
+def handover_confirmed(to: str, item_title: str) -> Email:
+    return Email(to, "Item handover recorded", f"Staff recorded that \"{_title(item_title)}\" was handed over to you. If this is not correct, contact the campus lost-and-found office.{_FOOTER}")
+
+
+def approval_revoked(to: str, item_title: str) -> Email:
+    return Email(to, "Your claim approval was withdrawn", f"The approval of your claim for \"{_title(item_title)}\" was withdrawn by staff. Contact the campus lost-and-found office if you have questions.{_FOOTER}")

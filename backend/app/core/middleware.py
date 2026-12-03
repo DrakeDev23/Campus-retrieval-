@@ -1,0 +1,65 @@
+"""Request ID, access log, security headers and request-size guard."""
+
+import logging
+import re
+import time
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.core.config import settings
+from app.core.errors import error_body
+
+logger = logging.getLogger("app.access")
+
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+
+_MULTIPART_OVERHEAD_BYTES = 512 * 1024
+_DOC_PATHS = ("/docs", "/redoc", "/openapi.json")
+
+
+def max_request_bytes() -> int:
+    return settings.MAX_UPLOAD_BYTES + _MULTIPART_OVERHEAD_BYTES
+
+
+def register_middleware(app: FastAPI) -> None:
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        supplied = request.headers.get("x-request-id", "")
+        request_id = supplied if _REQUEST_ID.match(supplied) else uuid.uuid4().hex
+        request.state.request_id = request_id
+        started = time.perf_counter()
+
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > max_request_bytes():
+            response = JSONResponse(
+                status_code=413,
+                content=error_body(413, f"Requests must be {settings.MAX_UPLOAD_BYTES // (1024 * 1024)} MB or smaller."),
+            )
+        else:
+            try:
+                response = await call_next(request)
+            except Exception:
+                logger.exception("request_failed id=%s method=%s path=%s", request_id, request.method, request.url.path)
+                raise
+
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        if not request.url.path.endswith(_DOC_PATHS):
+            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        if request.url.path.startswith(settings.API_V1_STR):
+            response.headers["Cache-Control"] = "no-store"
+        if settings.is_deployed:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+        
+        
+        logger.info(
+            "request id=%s client=%s method=%s path=%s status=%s ms=%.1f",
+            request_id, request.client.host if request.client else "-", request.method, request.url.path, response.status_code,
+            (time.perf_counter() - started) * 1000,
+        )
+        return response

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { CAMPUS_BUILDINGS, ITEM_CATEGORY_LABEL, categoryLabel } from '../../constants/catalog';
 
 const fieldClass =
@@ -17,7 +17,12 @@ export default function ItemFilters({ search, onChange, onClear }) {
   const [keyword, setKeyword] = useState(search.keyword);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(() => Boolean(search.category || search.location));
 
-  useEffect(() => setKeyword(search.keyword), [search.keyword]);
+  
+  const [syncedKeyword, setSyncedKeyword] = useState(search.keyword);
+  if (syncedKeyword !== search.keyword) {
+    setSyncedKeyword(search.keyword);
+    setKeyword(search.keyword);
+  }
 
   const submitKeyword = (event) => {
     event.preventDefault();

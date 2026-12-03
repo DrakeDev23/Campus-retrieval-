@@ -5,8 +5,10 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.errors import api_error
 from app.models.enums import ItemStatus, ReportStatus, ReportType, ReviewDecision
-from app.models.item import Item
+from app.models.item import Item, is_sensitive_category
 from app.models.item_report import ItemReport
 from app.models.user import User
 from app.schemas.common import Page
@@ -61,6 +63,13 @@ def _require_pending(report: ItemReport, action: str) -> None:
 
 
 def create(db: Session, user: User, fields: ReportFields, image: storage.ValidatedImage | None) -> tuple[ItemReport, list]:
+    pending = db.scalar(
+        select(func.count()).select_from(ItemReport).where(
+            ItemReport.user_id == user.id, ItemReport.report_status == ReportStatus.PENDING_REVIEW, ItemReport.deleted_at.is_(None)
+        )
+    )
+    if pending >= settings.MAX_PENDING_REPORTS_PER_USER:
+        raise api_error(429, "You have too many reports waiting for review. Wait for staff to review them first.")
     with photos.s3_compensation() as uploaded:
         report = ItemReport(user_id=user.id, report_status=ReportStatus.PENDING_REVIEW, **fields.model_dump())
         db.add(report)
@@ -122,9 +131,11 @@ def review(db: Session, admin: User, report_id: uuid.UUID, body: ReportReview) -
     now = utcnow()
     item = None
     if body.decision == ReviewDecision.APPROVED and report.report_type == ReportType.FOUND:
+        category = body.category or report.category or DEFAULT_CATEGORY
         item = Item(
             reported_by_user_id=report.user_id,
-            category=body.category or report.category or DEFAULT_CATEGORY,
+            category=category,
+            is_sensitive=is_sensitive_category(category),
             title=report.title,
             description=report.description,
             item_status=ItemStatus.ACTIVE,

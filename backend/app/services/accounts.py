@@ -1,0 +1,84 @@
+"""Account lifecycle: administrator deactivation / reactivation and self-service deletion.
+
+Deactivation is reversible and keeps all data. Deletion is not: personal fields are anonymised
+and the row is soft-deleted so claims and their audit history stay consistent. The Clerk
+identity is not removed by this service (Clerk's own account deletion must be done there), but
+the retained `clerk_user_id` makes the local account unusable and prevents re-provisioning.
+"""
+
+import logging
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.claim import Claim
+from app.models.enums import ClaimStatus, ReportStatus
+from app.models.item_photo import ItemPhoto
+from app.models.item_report import ItemReport
+from app.models.user import User
+from app.services import claims, storage
+from app.services.common import conflict, forbidden, is_admin, not_found, utcnow
+
+logger = logging.getLogger(__name__)
+
+_DEACTIVATED_NOTE = "Account deactivated"
+_DELETED_NOTE = "Account deleted by user"
+
+
+def _cancel_pending_reports(db: Session, user: User) -> None:
+    for report in db.scalars(
+        select(ItemReport).where(
+            ItemReport.user_id == user.id, ItemReport.report_status == ReportStatus.PENDING_REVIEW, ItemReport.deleted_at.is_(None)
+        )
+    ):
+        report.report_status = ReportStatus.CANCELLED
+
+
+def set_active(db: Session, admin: User, user_id: uuid.UUID, active: bool) -> User:
+    if admin.id == user_id:
+        raise conflict("You cannot change your own account status.")
+    user = db.get(User, user_id)
+    if user is None or user.deleted_at is not None:
+        raise not_found("user", user_id)
+    if user.is_active == active:
+        return user
+    user.is_active = active
+    if not active:
+        claims.withdraw_pending_for_user(db, user, admin, _DEACTIVATED_NOTE)
+        _cancel_pending_reports(db, user)
+    db.commit()
+    logger.info("account_%s actor=%s target=%s", "reactivated" if active else "deactivated", admin.id, user.id)
+    return user
+
+
+def delete_account(db: Session, user: User) -> None:
+    if is_admin(user):
+        raise forbidden("account", user.id)
+    approved = db.scalar(
+        select(Claim.id).where(
+            Claim.claimant_user_id == user.id, Claim.claim_status == ClaimStatus.APPROVED, Claim.deleted_at.is_(None)
+        ).limit(1)
+    )
+    if approved:
+        raise conflict("You have an approved claim waiting for pickup. Collect the item or ask staff to close the claim first.")
+
+    claims.withdraw_pending_for_user(db, user, user, _DELETED_NOTE)
+    _cancel_pending_reports(db, user)
+
+    
+    orphan_keys = []
+    for photo in db.scalars(
+        select(ItemPhoto).join(ItemReport, ItemPhoto.report_id == ItemReport.id).where(ItemReport.user_id == user.id)
+    ):
+        orphan_keys.append(photo.s3_object_key)
+        db.delete(photo)
+
+    user.email = f"deleted-{user.id}@deleted.invalid"
+    user.first_name = user.last_name = user.student_id = None
+    user.is_active = False
+    user.deleted_at = utcnow()
+    db.commit()
+    for key in orphan_keys:
+        storage.delete_object(key)
+    logger.info("account_deleted target=%s photos_removed=%d", user.id, len(orphan_keys))

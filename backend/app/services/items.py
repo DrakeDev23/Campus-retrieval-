@@ -1,14 +1,15 @@
 """Catalog items, search and item lifecycle (implementation-plan.md Phases 7-8)."""
 
+import re
 import uuid
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.claim import Claim
 from app.models.claim_status_history import ClaimStatusHistory
 from app.models.enums import ClaimStatus, ItemStatus
-from app.models.item import Item
+from app.models.item import Item, is_sensitive_category
 from app.models.item_photo import ItemPhoto
 from app.models.user import User
 from app.schemas.common import Page
@@ -18,7 +19,8 @@ from app.services.common import escape_like, is_admin, not_found, unprocessable,
 
 _MANUAL_TRANSITIONS = {
     ItemStatus.ACTIVE: {ItemStatus.ARCHIVED},
-    ItemStatus.CLAIMED: {ItemStatus.RESOLVED},
+    
+    ItemStatus.CLAIMED: {ItemStatus.RESOLVED, ItemStatus.ACTIVE},
 }
 
 _SORTS = {
@@ -41,17 +43,33 @@ def _pending_counts(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, i
     return dict(rows.all())
 
 
-def _summary_data(item: Item, model) -> dict:
-    return {c: getattr(item, c) for c in model.model_fields if hasattr(item, c)}
+_LONG_NUMBER = re.compile(r"\b\d{9,10}\b")
+
+
+def _mask(text: str | None) -> str | None:
+    return _LONG_NUMBER.sub("[hidden]", text) if text else text
+
+
+def _summary_data(item: Item, model, viewer: User | None = None) -> dict:
+    data = {c: getattr(item, c) for c in model.model_fields if hasattr(item, c)}
+    if viewer is not None and item.is_sensitive and not is_admin(viewer):
+        for field in ("title", "description", "location_found_or_lost"):
+            data[field] = _mask(data.get(field))
+    return data
+
+
+def photos_hidden_for(viewer: User, item: Item) -> bool:
+    """Students never receive photos of sensitive items (privacy shield). Administrators do."""
+    return item.is_sensitive and not is_admin(viewer)
 
 
 def to_detail(db: Session, item: Item, viewer: User):
-    primary = photos.primary_photos(db, [item.id]).get(item.id)
+    primary = None if photos_hidden_for(viewer, item) else photos.primary_photos(db, [item.id]).get(item.id)
     if is_admin(viewer):
         data = _summary_data(item, ItemAdminDetail)
         data["pending_claim_count"] = _pending_counts(db, [item.id]).get(item.id, 0)
         return ItemAdminDetail.model_validate({**data, "primary_photo": primary})
-    return ItemDetail.model_validate({**_summary_data(item, ItemDetail), "primary_photo": primary})
+    return ItemDetail.model_validate({**_summary_data(item, ItemDetail, viewer), "primary_photo": primary})
 
 
 def visible_item(db: Session, viewer: User, item_id: uuid.UUID, *, lock: bool = False) -> Item:
@@ -94,13 +112,15 @@ def search(
         stmt = stmt.where(Item.item_status == ItemStatus.ACTIVE)
     if keyword:
         pattern = f"%{escape_like(keyword.lower())}%"
-        stmt = stmt.where(
-            or_(
-                func.lower(Item.title).like(pattern, escape="\\"),
-                func.lower(func.coalesce(Item.description, "")).like(pattern, escape="\\"),
-                func.lower(Item.category).like(pattern, escape="\\"),
-            )
+        text_match = or_(
+            func.lower(Item.title).like(pattern, escape="\\"),
+            func.lower(func.coalesce(Item.description, "")).like(pattern, escape="\\"),
         )
+        if not admin:
+            
+            
+            text_match = and_(Item.is_sensitive.is_(False), text_match)
+        stmt = stmt.where(or_(text_match, func.lower(Item.category).like(pattern, escape="\\")))
     if category:
         stmt = stmt.where(Item.category == category.lower())
     if location:
@@ -109,7 +129,7 @@ def search(
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = list(db.scalars(stmt.order_by(*_SORTS[sort], Item.id).offset((page - 1) * page_size).limit(page_size)))
     ids = [i.id for i in rows]
-    primary = photos.primary_photos(db, ids)
+    primary = photos.primary_photos(db, [i.id for i in rows if not photos_hidden_for(viewer, i)])
     if admin:
         counts = _pending_counts(db, ids)
         items = [
@@ -117,12 +137,17 @@ def search(
             for i in rows
         ]
     else:
-        items = [ItemSummary.model_validate({**_summary_data(i, ItemSummary), "primary_photo": primary.get(i.id)}) for i in rows]
+        items = [ItemSummary.model_validate({**_summary_data(i, ItemSummary, viewer), "primary_photo": primary.get(i.id)}) for i in rows]
     return Page(items=items, page=page, page_size=page_size, total=total)
 
 
 def create(db: Session, admin: User, body: ItemCreate) -> Item:
-    item = Item(reported_by_user_id=admin.id, item_status=ItemStatus.ACTIVE, **body.model_dump())
+    item = Item(
+        reported_by_user_id=admin.id,
+        item_status=ItemStatus.ACTIVE,
+        is_sensitive=is_sensitive_category(body.category),
+        **body.model_dump(),
+    )
     db.add(item)
     db.commit()
     return item
@@ -132,6 +157,8 @@ def update(db: Session, admin: User, item_id: uuid.UUID, body: ItemUpdate) -> It
     item = visible_item(db, admin, item_id, lock=True)
     for name in body.model_fields_set:
         setattr(item, name, getattr(body, name))
+    if "category" in body.model_fields_set:
+        item.is_sensitive = is_sensitive_category(item.category)
     db.commit()
     return item
 
@@ -139,6 +166,9 @@ def update(db: Session, admin: User, item_id: uuid.UUID, body: ItemUpdate) -> It
 def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatusUpdate) -> tuple[Item, list]:
     """Manual lifecycle step under the item row lock (same lock as claim review).
     claimed -> resolved: handover confirmed; the approved claim becomes `closed`.
+    claimed -> active: approval revoked; the approved claim becomes `rejected` and the item can
+    be claimed again. Claims rejected earlier as competing stay rejected: those students must
+    submit a new claim.
     active -> archived: retention ended; pending claims are rejected."""
     item = visible_item(db, admin, item_id, lock=True)
     target = body.item_status
@@ -151,6 +181,9 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
     if target == ItemStatus.RESOLVED:
         affected = (ClaimStatus.APPROVED,)
         new_claim_status, default_note = ClaimStatus.CLOSED, "Item handed over"
+    elif target == ItemStatus.ACTIVE:
+        affected = (ClaimStatus.APPROVED,)
+        new_claim_status, default_note = ClaimStatus.REJECTED, "Approval revoked"
     else:
         affected = (ClaimStatus.PENDING_REVIEW,)
         new_claim_status, default_note = ClaimStatus.REJECTED, "Item archived"
@@ -175,13 +208,20 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
             claim.reviewed_at, claim.reviewed_by_user_id, claim.review_note = now, admin.id, body.note or default_note
 
     item.item_status = target
-    item.resolved_at = now
-    item.resolved_by_user_id = admin.id
+    if target == ItemStatus.ACTIVE:
+        item.resolved_at = item.resolved_by_user_id = None
+    else:
+        item.resolved_at = now
+        item.resolved_by_user_id = admin.id
     db.commit()
 
-    if target == ItemStatus.ARCHIVED:
-        claimants = users_by_id(db, (c.claimant_user_id for c in claims))
-        emails = [notifications.claim_rejected(claimants[c.claimant_user_id].email, item.title) for c in claims]
+    claimants = users_by_id(db, (c.claimant_user_id for c in claims))
+    build = {
+        ItemStatus.ARCHIVED: notifications.claim_rejected,
+        ItemStatus.RESOLVED: notifications.handover_confirmed,
+        ItemStatus.ACTIVE: notifications.approval_revoked,
+    }[target]
+    emails = [build(claimants[c.claimant_user_id].email, item.title) for c in claims if c.claimant_user_id in claimants]
     return item, emails
 
 
@@ -196,7 +236,7 @@ def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.Valid
 def get_photo(db: Session, viewer: User, item_id: uuid.UUID, photo_id: uuid.UUID, *, lock: bool = False) -> ItemPhoto:
     item = visible_item(db, viewer, item_id, lock=lock)
     photo = db.scalar(select(ItemPhoto).where(ItemPhoto.id == photo_id, ItemPhoto.item_id == item.id))
-    if photo is None:
+    if photo is None or photos_hidden_for(viewer, item):
         raise not_found("item_photo", photo_id)
     return photo
 

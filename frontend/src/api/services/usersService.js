@@ -11,6 +11,18 @@ export function updateMe({ firstName, lastName }) {
   return apiClient.patch('/users/me', { json });
 }
 
+export function listUsers({ role, page, pageSize } = {}, { signal } = {}) {
+  return apiClient.get('/users', { query: { role, page, page_size: pageSize }, signal });
+}
+
+export function setUserActive(userId, isActive) {
+  return apiClient.patch(`/users/${encodeURIComponent(userId)}/status`, { json: { is_active: isActive } });
+}
+
+export function deleteMyAccount() {
+  return apiClient.delete('/users/me');
+}
+
 export function listMyReports({ status, page, pageSize } = {}, { signal } = {}) {
   return apiClient.get('/users/me/reports', { query: { status, page, page_size: pageSize }, signal });
 }

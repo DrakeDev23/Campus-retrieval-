@@ -7,7 +7,7 @@ const MAX_REFRESHES = 1;
 
 export default function PresignedImage({ itemId, photo, alt, className = '', loading, showRetry = true, fetchFresh }) {
   const queryClient = useQueryClient();
-  const [state, setState] = useState('loading'); 
+  const [state, setState] = useState(photo.presigned_url ? 'loading' : 'failed');
   const refreshes = useRef(0);
   const mounted = useRef(true);
 
@@ -18,9 +18,11 @@ export default function PresignedImage({ itemId, photo, alt, className = '', loa
     };
   }, []);
 
-  useEffect(() => {
+  const [trackedUrl, setTrackedUrl] = useState(photo.presigned_url);
+  if (trackedUrl !== photo.presigned_url) {
+    setTrackedUrl(photo.presigned_url);
     setState(photo.presigned_url ? 'loading' : 'failed');
-  }, [photo.presigned_url]);
+  }
 
   const refresh = async () => {
     refreshes.current += 1;

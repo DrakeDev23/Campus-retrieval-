@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -12,8 +12,8 @@ from app.core.database import get_db
 from app.models.enums import ClaimStatus, ReportStatus, Role
 from app.models.user import User
 from app.schemas.common import Page
-from app.schemas.user import UserProfileResponse, UserProfileUpdate
-from app.services import claims, reports
+from app.schemas.user import UserProfileResponse, UserProfileUpdate, UserStatusUpdate
+from app.services import accounts, claims, reports
 from app.services.common import forbidden, is_admin, not_found
 
 router = APIRouter(tags=["Users"])
@@ -30,6 +30,13 @@ def update_me(body: UserProfileUpdate, user: User = Depends(get_current_user), d
         setattr(user, name, getattr(body, name))
     db.commit()
     return UserProfileResponse.from_user(user)
+
+
+@router.delete("/users/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Anonymise and close the caller's own account (data deletion flow)."""
+    accounts.delete_account(db, user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/users/me/reports", response_model=Page)
@@ -66,6 +73,12 @@ def list_users(
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = db.scalars(stmt.order_by(User.created_at.desc(), User.id).offset((paging.page - 1) * paging.page_size).limit(paging.page_size))
     return Page(items=[UserProfileResponse.from_user(u) for u in rows], page=paging.page, page_size=paging.page_size, total=total)
+
+
+@router.patch("/users/{user_id}/status", response_model=UserProfileResponse)
+def set_user_status(user_id: uuid.UUID, body: UserStatusUpdate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Deactivate or reactivate an account. Deactivation withdraws the user's pending claims."""
+    return UserProfileResponse.from_user(accounts.set_active(db, admin, user_id, body.is_active))
 
 
 @router.get("/users/{user_id}", response_model=UserProfileResponse)

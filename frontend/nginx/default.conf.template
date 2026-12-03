@@ -1,0 +1,63 @@
+# Rendered by the nginx image's envsubst step (/etc/nginx/templates). Variables:
+#   ${API_UPSTREAM}             backend base URL without a path, e.g. http://backend:8000
+#   ${NGINX_RESOLVER}           DNS server for API_UPSTREAM (Docker: 127.0.0.11). The name is
+#                               re-resolved every 10 s, so a replaced API container's new
+#                               address is picked up without restarting nginx.
+#   ${CONTENT_SECURITY_POLICY}  optional CSP header value (empty = header not sent)
+server_tokens off;
+
+map $http_x_request_id $request_id_out {
+    default $http_x_request_id;
+    ""      $request_id;
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    client_max_body_size 6m;   # backend MAX_UPLOAD_BYTES (5 MB) plus multipart overhead
+
+    # Security headers are set per location: nginx drops server-level add_header in any location
+    # that has its own, and /api/ must pass the API's headers through unchanged.
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Same-origin API. X-Forwarded-For is set to the connecting address, not appended, so a
+    # client cannot spoof the address used for rate limiting. If another proxy or load balancer
+    # sits in front of nginx, configure real_ip_header/set_real_ip_from for it instead.
+    location /api/ {
+        resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+        set $api_upstream ${API_UPSTREAM};
+        proxy_pass $api_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id_out;
+        proxy_read_timeout 60s;
+    }
+
+    # Hashed build assets never change: cache for a year.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        try_files $uri =404;
+    }
+
+    # SPA routing: unknown paths serve index.html, which must never be cached.
+    location / {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "${CONTENT_SECURITY_POLICY}" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

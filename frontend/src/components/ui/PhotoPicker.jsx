@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PHOTO_ACCEPT, photoProblem } from './photoFile';
 import { labelClass, secondaryButton } from './styles';
 
@@ -6,18 +6,12 @@ export default function PhotoPicker({ label = 'Photo (optional)', file, onChange
   const id = useId();
   const inputRef = useRef(null);
   const [problem, setProblem] = useState(null);
-  const [preview, setPreview] = useState(null);
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
 
   useEffect(() => {
-    if (!file) {
-      setPreview(null);
-      if (inputRef.current) inputRef.current.value = '';
-      return undefined;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+    if (!file && inputRef.current) inputRef.current.value = '';
+    return preview ? () => URL.revokeObjectURL(preview) : undefined;
+  }, [file, preview]);
 
   const pick = (event) => {
     const chosen = event.target.files?.[0] || null;
@@ -50,7 +44,7 @@ export default function PhotoPicker({ label = 'Photo (optional)', file, onChange
       </p>
       {preview && (
         <div className="mt-3 flex items-end gap-3">
-          <img src={preview} alt="Selected photo preview" className="h-28 w-36 rounded-lg border border-slate-200 object-cover" />
+          <img src={preview} alt="Preview of the selected file" className="h-28 w-36 rounded-lg border border-slate-200 object-cover" />
           <button type="button" onClick={() => onChange(null)} disabled={disabled} className={secondaryButton}>
             Remove
           </button>

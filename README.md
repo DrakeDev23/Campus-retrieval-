@@ -80,7 +80,29 @@ Administrators can use the system to:
 
 ## Project Status
 
-The project is currently in its foundation and implementation stage. Technical specifications and initial frontend and backend foundations have been established. Further features will be developed incrementally according to the approved implementation plan.
+The MVP workflows are implemented: reporting, catalog search, claims, private messaging, admin review, handover and release, account deactivation and deletion. See `backend/README.md` and `frontend/README.md` for setup.
+
+Behaviour worth knowing:
+
+- Photos of ID, wallet and document items (`items.is_sensitive`) are never returned to students, and 9 to 10 digit numbers in their text are masked. Administrators see everything.
+- Requests are rate limited in process memory (per user for writes, per address overall). Use a shared store before running more than one worker or replica.
+- Approving a claim rejects competing pending claims. An administrator can release a claimed item that was not collected (`PATCH /items/{id}/status` with `active`).
+- Deleting an account anonymises the local record. The Clerk identity must be deleted separately in Clerk.
+- There is no mock API or seeded data in the application. Sign-in is Clerk only.
+- Automated QR redemption, faculty roles, department routing and proxy pickup are Phase 2.
+
+## Running and deploying
+
+- Development: `docker compose up --build` (PostgreSQL, API, Vite dev server).
+- Production-style: `docker-compose.prod.yml` (nginx serving the built SPA and proxying `/api` to the API; PostgreSQL, S3 and Resend are external). The API refuses to start with unsafe settings; the frontend build refuses mock switches, test Clerk keys in production mode and secrets in `VITE_*`.
+
+Checks:
+
+```bash
+cd backend && ruff check . && TEST_DATABASE_URL=... pytest && DATABASE_URL=... alembic check
+cd frontend && npm run lint && npm test && VITE_CLERK_PUBLISHABLE_KEY=pk_live_... npm run build
+cd frontend && E2E_DATABASE_URL=... npm run test:e2e   # real API + PostgreSQL; Clerk and S3 stubbed
+```
 
 ## Project Scope
 

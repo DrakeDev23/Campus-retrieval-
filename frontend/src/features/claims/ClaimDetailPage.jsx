@@ -146,7 +146,7 @@ export default function ClaimDetailPage() {
                 Private between {isClaimant ? 'you' : 'the claimant'} and Campus Security staff. New messages appear automatically.
               </p>
             </div>
-            <ClaimMessagesThread claimId={claim.id} />
+            <ClaimMessagesThread claimId={claim.id} closed={[CLAIM_STATUS.WITHDRAWN, CLAIM_STATUS.CLOSED].includes(claim.claim_status)} />
           </section>
         </div>
 

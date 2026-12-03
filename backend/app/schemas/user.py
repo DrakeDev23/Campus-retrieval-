@@ -46,3 +46,7 @@ class UserProfileUpdate(RequestModel):
         if not self.model_fields_set:
             raise ValueError("at least one field is required")
         return self
+
+
+class UserStatusUpdate(RequestModel):
+    is_active: bool

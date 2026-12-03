@@ -1,5 +1,4 @@
 import re
-import uuid
 from datetime import datetime, timezone
 from typing import Annotated, Generic, TypeVar
 

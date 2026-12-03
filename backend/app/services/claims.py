@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.errors import api_error
 from app.models.claim import ACTIVE_CLAIM_STATUSES, Claim
 from app.models.claim_status_history import ClaimStatusHistory
 from app.models.enums import ClaimStatus, ItemStatus, ReviewDecision
@@ -119,6 +121,13 @@ def create(db: Session, student: User, body: ClaimCreate) -> tuple[Claim, Item, 
     )
     if existing:
         raise conflict("You already have an active claim on this item.")
+    open_claims = db.scalar(
+        select(func.count()).select_from(Claim).where(
+            Claim.claimant_user_id == student.id, Claim.claim_status == ClaimStatus.PENDING_REVIEW, Claim.deleted_at.is_(None)
+        )
+    )
+    if open_claims >= settings.MAX_ACTIVE_CLAIMS_PER_USER:
+        raise api_error(429, f"You have {open_claims} claims waiting for review. Wait for a decision or withdraw one first.")
     claim = Claim(item_id=item.id, claimant_user_id=student.id, claim_message=body.claim_message)
     db.add(claim)
     db.flush()
@@ -161,6 +170,27 @@ def withdraw(db: Session, student: User, claim_id: uuid.UUID) -> Claim:
     claim.resolved_at = utcnow()
     db.commit()
     return claim
+
+
+def withdraw_pending_for_user(db: Session, claimant: User, actor: User, note: str) -> int:
+    """Withdraw every pending claim of `claimant` (account deactivation or deletion). Does not
+    commit. Takes each item lock before its claim lock, like every other claim change."""
+    ids = list(
+        db.scalars(
+            select(Claim.id).where(
+                Claim.claimant_user_id == claimant.id, Claim.claim_status == ClaimStatus.PENDING_REVIEW, Claim.deleted_at.is_(None)
+            )
+        )
+    )
+    withdrawn = 0
+    for claim_id in ids:
+        _lock_item(db, _load(db, claim_id).item_id)
+        claim = _load(db, claim_id, lock=True)
+        if claim.claim_status == ClaimStatus.PENDING_REVIEW:
+            _record(db, claim, ClaimStatus.WITHDRAWN, actor, note)
+            claim.resolved_at = utcnow()
+            withdrawn += 1
+    return withdrawn
 
 
 def review(db: Session, admin: User, claim_id: uuid.UUID, body: ClaimReview) -> tuple[Claim, Item, list[Claim], list]:

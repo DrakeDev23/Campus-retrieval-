@@ -22,6 +22,7 @@ export const ADMIN_TAB = Object.freeze({
   CLAIMS: 'claims',
   HANDOVER: 'handover',
   CATALOG: 'catalog',
+  USERS: 'users',
 });
 
 const enc = encodeURIComponent;
