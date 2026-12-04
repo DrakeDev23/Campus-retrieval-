@@ -133,7 +133,7 @@ The system defines two primary roles:
 | Resource / Action | Student | Administrator |
 |---|---|---|
 | View own profile (`/users/me`) | Yes | Yes |
-| Update own profile (`/users/me`) | Yes, permitted fields | Yes, permitted fields |
+| Update own profile name (`PATCH /users/me`) | Yes (first/last name only) | Yes (first/last name only) |
 | Submit found/missing report (`POST /reports`) | Yes | Yes |
 | Cancel own pending report (`PATCH /reports/{id}/cancel`) | Yes (own report only) | No |
 | Upload photo to report (`POST /reports/{id}/photos`) | Yes (own report only) | Yes |
@@ -166,7 +166,9 @@ The API is organized into modular router groups under `/api/v1`:
 |---|---|---|---|
 | `/api/v1/auth/me` | GET | Return authenticated user context and resolve local profile | Student, Administrator |
 | `/api/v1/users/me` | GET | Return the current application profile | Student, Administrator |
-| `/api/v1/users/me` | PATCH | Update permitted profile information (e.g. phone) | Student, Administrator |
+| `/api/v1/users/me` | PATCH | Update own `first_name` and `last_name` (the only editable fields; email, role, student ID and status are never accepted) | Student, Administrator |
+| `/api/v1/users/me` | DELETE | Delete own account: personal data is anonymised, pending claims/reports are closed, the Clerk identity is deleted (best effort). Refused (409) while a claim is approved and awaiting pickup; refused (403) for administrators | Student |
+| `/api/v1/users/{user_id}/status` | PATCH | Deactivate or reactivate an account (`{"is_active": bool}`); deactivation withdraws pending claims and cancels pending reports | Administrator |
 | `/api/v1/users` | GET | Retrieve user directory (administrative view) | Administrator |
 | `/api/v1/users/{user_id}` | GET | Retrieve specific user profile | Administrator or self |
 
@@ -924,3 +926,8 @@ This API design specification provides the proposed REST interface for the Item 
 The design preserves the separation of concerns across routers, schemas, services, and data access, while emphasizing backend enforcement of authentication, authorization, and resource ownership. It also clarifies how Clerk, AWS S3, and Resend integrate into the API workflow without introducing unsupported features or technologies.
 
 The document remains a pre-implementation architecture specification and should be used as the foundation for later FastAPI router design, Pydantic schema definition, and service-layer implementation.
+
+
+## 12. Implementation Status and Deferred Scope
+
+All endpoints in section 6 are implemented. Not implemented, by decision (Phase 2 or post-MVP): editable phone number, faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption (`POST /claims/redeem`), PIN handover verification, in-app notification inbox. No endpoint, field or role for these exists, and tests assert that.

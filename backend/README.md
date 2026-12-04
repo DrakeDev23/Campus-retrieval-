@@ -200,7 +200,8 @@ for other roles.
   replaced with `[hidden]`. Students' keyword search does not match their free text.
 - **Accounts:** `PATCH /users/{id}/status` (admin) deactivates or reactivates an account and
   withdraws its pending claims and reports. `DELETE /users/me` (student) anonymises the local
-  record; the Clerk identity must be deleted in Clerk separately.
+  record, then deletes the Clerk identity through the Clerk Backend API (best effort: a failure is
+  logged and does not fail the request). Needs `CLERK_SECRET_KEY`.
 - **Photos:** max 5 MB (413), JPEG/PNG/WebP detected from the bytes (415 otherwise), private
   objects with SSE-S3, 15-minute presigned GET URLs. An upload is deleted from S3 if the database
   write fails.

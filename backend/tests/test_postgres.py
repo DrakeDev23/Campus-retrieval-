@@ -20,7 +20,6 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from app import models  
 from app.core.database import Base, make_engine
 from app.models.claim import Claim
 from app.models.claim_status_history import ClaimStatusHistory
@@ -245,8 +244,8 @@ def test_upgrade_waits_for_the_migration_lock(engine):
                             env={**os.environ, "DATABASE_URL": URL}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         time.sleep(4)
-        assert proc.poll() is None, proc.communicate()[0]  
-        assert "items" not in inspect(engine).get_table_names()  
+        assert proc.poll() is None, proc.communicate()[0]
+        assert "items" not in inspect(engine).get_table_names()
     finally:
         holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": lock_key})
         holder.close()

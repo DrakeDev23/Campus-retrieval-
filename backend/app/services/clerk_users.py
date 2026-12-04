@@ -70,3 +70,22 @@ def fetch_clerk_profile(clerk_user_id: str) -> ClerkProfile:
         last_name=data.get("last_name") or None,
         student_id=student_id_from_username(data.get("username")),
     )
+
+
+def delete_clerk_user(clerk_user_id: str) -> bool:
+    """Delete the identity in Clerk (Backend API). Never raises: returns whether Clerk no longer
+    has the user (a 404 counts as deleted). Used after the local account is anonymised."""
+    if not settings.CLERK_SECRET_KEY:
+        logger.warning("Clerk identity not deleted: CLERK_SECRET_KEY is not set")
+        return False
+    url = f"{settings.CLERK_API_URL.rstrip('/')}/users/{clerk_user_id}"
+    try:
+        response = httpx.delete(url, headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"}, timeout=5)
+    except httpx.HTTPError as exc:
+        logger.error("Clerk identity deletion failed: %s", type(exc).__name__)
+        return False
+    if response.status_code in (200, 204, 404):
+        return True
+    logger.error("Clerk identity deletion failed: Clerk API returned %s", response.status_code)
+    return False
+

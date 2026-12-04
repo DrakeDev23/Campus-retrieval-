@@ -19,7 +19,7 @@ from app.services.common import escape_like, is_admin, not_found, unprocessable,
 
 _MANUAL_TRANSITIONS = {
     ItemStatus.ACTIVE: {ItemStatus.ARCHIVED},
-    
+
     ItemStatus.CLAIMED: {ItemStatus.RESOLVED, ItemStatus.ACTIVE},
 }
 
@@ -117,8 +117,8 @@ def search(
             func.lower(func.coalesce(Item.description, "")).like(pattern, escape="\\"),
         )
         if not admin:
-            
-            
+
+
             text_match = and_(Item.is_sensitive.is_(False), text_match)
         stmt = stmt.where(or_(text_match, func.lower(Item.category).like(pattern, escape="\\")))
     if category:

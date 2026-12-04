@@ -2,8 +2,9 @@
 
 Deactivation is reversible and keeps all data. Deletion is not: personal fields are anonymised
 and the row is soft-deleted so claims and their audit history stay consistent. The Clerk
-identity is not removed by this service (Clerk's own account deletion must be done there), but
-the retained `clerk_user_id` makes the local account unusable and prevents re-provisioning.
+identity is deleted through the Clerk Backend API after the commit, on a best-effort basis. If
+that call fails it is logged; the retained `clerk_user_id` still makes the local account unusable
+and prevents re-provisioning.
 """
 
 import logging
@@ -17,7 +18,7 @@ from app.models.enums import ClaimStatus, ReportStatus
 from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
 from app.models.user import User
-from app.services import claims, storage
+from app.services import claims, clerk_users, storage
 from app.services.common import conflict, forbidden, is_admin, not_found, utcnow
 
 logger = logging.getLogger(__name__)
@@ -66,7 +67,7 @@ def delete_account(db: Session, user: User) -> None:
     claims.withdraw_pending_for_user(db, user, user, _DELETED_NOTE)
     _cancel_pending_reports(db, user)
 
-    
+
     orphan_keys = []
     for photo in db.scalars(
         select(ItemPhoto).join(ItemReport, ItemPhoto.report_id == ItemReport.id).where(ItemReport.user_id == user.id)
@@ -74,6 +75,7 @@ def delete_account(db: Session, user: User) -> None:
         orphan_keys.append(photo.s3_object_key)
         db.delete(photo)
 
+    clerk_user_id = user.clerk_user_id
     user.email = f"deleted-{user.id}@deleted.invalid"
     user.first_name = user.last_name = user.student_id = None
     user.is_active = False
@@ -81,4 +83,5 @@ def delete_account(db: Session, user: User) -> None:
     db.commit()
     for key in orphan_keys:
         storage.delete_object(key)
-    logger.info("account_deleted target=%s photos_removed=%d", user.id, len(orphan_keys))
+    clerk_deleted = clerk_users.delete_clerk_user(clerk_user_id)
+    logger.info("account_deleted target=%s photos_removed=%d clerk_deleted=%s", user.id, len(orphan_keys), clerk_deleted)
