@@ -31,7 +31,7 @@ export default function ClerkSignInForm() {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setValues((prev) => ({ ...prev, [name]: value }));
-    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
+    if (errors?.[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
     setFormError('');
   };
 
@@ -95,7 +95,7 @@ export default function ClerkSignInForm() {
           value={values.identifier}
           onChange={handleChange}
           onBlur={handleBlur}
-          error={errors.identifier}
+          error={errors?.identifier}
         />
 
         <PasswordField
@@ -107,7 +107,7 @@ export default function ClerkSignInForm() {
           value={values.password}
           onChange={handleChange}
           onBlur={handleBlur}
-          error={errors.password}
+          error={errors?.password}
         />
 
         <PrimaryButton loading={loading || !isLoaded}>

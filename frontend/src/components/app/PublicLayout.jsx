@@ -9,7 +9,7 @@ import Brand from './Brand';
 const linkClass = ({ isActive }) =>
   [
     'px-4 py-2 rounded-full text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
-    isActive ? 'font-semibold text-blue-700 bg-blue-50' : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50',
+    isActive ? 'font-semibold text-blue-700 bg-blue-100' : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50',
   ].join(' ');
 
 export default function PublicLayout() {
@@ -19,10 +19,10 @@ export default function PublicLayout() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
       <ScrollToTop />
-      <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-blue-100">
+        <div className="max-w-[1100px] mx-auto px-8 h-20 flex items-center justify-between gap-4">
           <Link to={ROUTES.home} className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-            <Brand />
+            <Brand size="lg" />
           </Link>
           <nav aria-label="Main" className="hidden md:flex items-center gap-1">
             <NavLink to={ROUTES.home} end className={linkClass}>
@@ -43,7 +43,7 @@ export default function PublicLayout() {
                 </button>
               </>
             ) : (
-              <Link to={ROUTES.signIn} className="px-4 py-2 text-xs font-semibold text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg">
+              <Link to={ROUTES.signIn} className="px-4 py-2 text-xs font-semibold text-blue-700 border border-blue-600 bg-white hover:bg-blue-50 rounded-lg">
                 Sign in
               </Link>
             )}
