@@ -277,9 +277,11 @@ One job per section: Report → Match/Claim → Pickup. Three steps max. CTA at 
 
 #### Auth — `/login`, `/register`
 
-- Split layout: `BrandPanel` (blue-800 + yellow mark) + form column.
-- Clear hierarchy: Campus**Retrieval** brand > form title > fields > submit > switch link.
-- Errors: inline under fields + clerk/mock error summary; rose text ≥ 4.5:1.
+- White + blue theme (2026 revision, supersedes the earlier blue-800/yellow split panel):
+  `BrandedBackground` (`uc.jpg` + white/blue overlay, shared with the landing hero) behind a
+  single centered card — `bg-white/90 backdrop-blur-md rounded-3xl shadow-2xl border border-blue-100`.
+- Clear hierarchy: Campus**Retrieval** brand (`Brand size="lg"`) > Sign In/Register tabs > form title > fields > submit > switch link.
+- Errors: inline under fields + clerk error summary; rose text ≥ 4.5:1.
 - After auth, honor `returnPath` (claim/report deep links).
 
 ---

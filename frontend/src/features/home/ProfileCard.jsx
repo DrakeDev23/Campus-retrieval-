@@ -140,27 +140,27 @@ function NameForm({ user, onDone }) {
 
   return (
     <form onSubmit={submit} noValidate className="mt-4 space-y-4">
-      <Field id={`${id}-first`} label="First name" error={errors.first_name}>
+      <Field id={`${id}-first`} label="First name" error={errors?.first_name}>
         <input
           id={`${id}-first`}
           value={firstName}
           onChange={(e) => setFirstName(e.target.value)}
           maxLength={NAME_MAX}
           autoComplete="given-name"
-          aria-invalid={Boolean(errors.first_name)}
+          aria-invalid={Boolean(errors?.first_name)}
           aria-describedby={`${id}-first-hint`}
           disabled={mutation.isPending}
           className={fieldClass}
         />
       </Field>
-      <Field id={`${id}-last`} label="Last name" error={errors.last_name}>
+      <Field id={`${id}-last`} label="Last name" error={errors?.last_name}>
         <input
           id={`${id}-last`}
           value={lastName}
           onChange={(e) => setLastName(e.target.value)}
           maxLength={NAME_MAX}
           autoComplete="family-name"
-          aria-invalid={Boolean(errors.last_name)}
+          aria-invalid={Boolean(errors?.last_name)}
           aria-describedby={`${id}-last-hint`}
           disabled={mutation.isPending}
           className={fieldClass}

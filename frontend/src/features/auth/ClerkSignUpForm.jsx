@@ -117,8 +117,8 @@ export default function ClerkSignUpForm() {
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <FormField label="First name" name="firstName" autoComplete="given-name" placeholder="Jane" icon={User} value={values.firstName} error={errors.firstName} {...shared} />
-          <FormField label="Last name" name="lastName" autoComplete="family-name" placeholder="Doe" value={values.lastName} error={errors.lastName} {...shared} />
+          <FormField label="First name" name="firstName" autoComplete="given-name" placeholder="Jane" icon={User} value={values.firstName} error={errors?.firstName} {...shared} />
+          <FormField label="Last name" name="lastName" autoComplete="family-name" placeholder="Doe" value={values.lastName} error={errors?.lastName} {...shared} />
         </div>
 
         <FormField
@@ -130,7 +130,7 @@ export default function ClerkSignUpForm() {
           icon={IdCard}
           hint={STUDENT_ID_HINT}
           value={values.studentId}
-          error={errors.studentId}
+          error={errors?.studentId}
           {...shared}
         />
 
@@ -143,13 +143,13 @@ export default function ClerkSignUpForm() {
           icon={Mail}
           hint="We'll send a verification code to this address."
           value={values.email}
-          error={errors.email}
+          error={errors?.email}
           {...shared}
         />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <PasswordField label="Password" name="password" autoComplete="new-password" placeholder="Create a password" icon={Lock} controlLabel="passwords" value={values.password} error={errors.password} {...toggle} {...shared} />
-          <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" placeholder="Re-enter password" icon={Lock} controlLabel="passwords" value={values.confirmPassword} error={errors.confirmPassword} {...toggle} {...shared} />
+          <PasswordField label="Password" name="password" autoComplete="new-password" placeholder="Create a password" icon={Lock} controlLabel="passwords" value={values.password} error={errors?.password} {...toggle} {...shared} />
+          <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" placeholder="Re-enter password" icon={Lock} controlLabel="passwords" value={values.confirmPassword} error={errors?.confirmPassword} {...toggle} {...shared} />
         </div>
 
         <div id="clerk-captcha" />

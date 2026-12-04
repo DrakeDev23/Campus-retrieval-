@@ -42,6 +42,12 @@ services:
     environment:
 
       API_PROXY_TARGET: http://backend:8000
+    volumes:
+      # Dev only: serve the working tree so edits show up without rebuilding the image.
+      # Without this the container runs the source copied in at build time (stale).
+      - ./frontend:/app
+      # Keep the container's own node_modules (installed for Linux) instead of the host's.
+      - /app/node_modules
     ports:
       - "3000:3000"
     depends_on:
