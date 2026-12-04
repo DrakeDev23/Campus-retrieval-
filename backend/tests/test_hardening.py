@@ -94,7 +94,7 @@ def test_claim_submission_is_rate_limited_per_user(client, h, monkeypatch):
     assert codes == [201, 201, 429]
     response = submit_claim(client, h["alice"], items[2]["id"])
     assert response.headers["Retry-After"].isdigit() and response.json()["error"]["code"] == "TOO_MANY_REQUESTS"
-    assert submit_claim(client, h["bob"], items[2]["id"]).status_code == 201  
+    assert submit_claim(client, h["bob"], items[2]["id"]).status_code == 201
 
 
 def test_search_and_ip_limits(client, h, monkeypatch):
@@ -159,7 +159,7 @@ def test_readiness_fails_when_the_database_is_unavailable(client, monkeypatch):
         r = client.get(f"{API}/health/ready")
         assert r.status_code == 503 and r.json() == {"status": "unavailable"}
         assert "wrong" not in r.text and "nobody" not in r.text
-        assert client.get(f"{API}/health").status_code == 200  
+        assert client.get(f"{API}/health").status_code == 200
     finally:
         dead.dispose()
 
@@ -177,7 +177,7 @@ def test_readiness_answers_503_quickly_when_the_database_hangs(client, monkeypat
         started = time.monotonic()
         assert client.get(f"{API}/health/ready").status_code == 503
         assert time.monotonic() - started < 2
-        
+
         before = threading.active_count()
         assert client.get(f"{API}/health/ready").status_code == 503
         assert threading.active_count() <= before
@@ -212,7 +212,7 @@ def test_production_config_rejects_unsafe_defaults():
     for setting in ("QR_SIGNING_SECRET", "CLERK_JWKS_URL", "CLERK_SECRET_KEY", "BACKEND_CORS_ORIGINS", "DATABASE_URL",
                     "RESEND_API_KEY", "EMAIL_FROM"):
         assert setting in problems, setting
-    assert "dev-only-change-me" not in problems  
+    assert "dev-only-change-me" not in problems
 
 
 @pytest.mark.parametrize(
@@ -272,7 +272,7 @@ def test_deployed_app_refuses_unsafe_config_and_hides_docs(monkeypatch):
             safe_env[key] = json.dumps(value) if isinstance(value, list) else str(value)
     ok = subprocess.run([sys.executable, "-c", code], cwd="/", env=safe_env, capture_output=True, text=True)
     assert ok.returncode == 0, ok.stderr
-    assert ok.stdout.strip() == "None"  
+    assert ok.stdout.strip() == "None"
 
 
 def test_app_logs_reach_stdout():
@@ -281,7 +281,7 @@ def test_app_logs_reach_stdout():
     from app.core.logging_config import configure_logging
 
     configure_logging()
-    configure_logging()  
+    configure_logging()
     logger = logging.getLogger("app")
     assert logger.isEnabledFor(logging.INFO)
     assert sum(1 for h in logger.handlers if getattr(h, "_campus_handler", False)) == 1
@@ -304,7 +304,7 @@ def test_admin_deactivates_student_and_pending_claims_are_withdrawn(client, h, u
     assert client.get(f"{API}/claims/{claim['id']}", headers=h["admin"]).json()["claim_status"] == "withdrawn"
     hist = client.get(f"{API}/claims/{claim['id']}/status-history", headers=h["admin"]).json()
     assert hist[-1]["note"] == "Account deactivated"
-    
+
     assert submit_claim(client, h["bob"], item["id"]).status_code == 201
 
     assert client.patch(f"{API}/users/{alice_id}/status", json={"is_active": True}, headers=h["admin"]).json()["is_active"] is True
@@ -318,7 +318,7 @@ def test_admin_cannot_deactivate_self_or_unknown_user(client, h, users):
     assert client.patch(f"{API}/users/{me}/status", json={"is_active": False, "role": "student"}, headers=h["admin"]).status_code == 422
 
 
-def test_student_deletes_account_and_personal_data_is_anonymised(client, h, users, Session, s3):
+def test_student_deletes_account_and_personal_data_is_anonymised(client, h, users, Session, s3, clerk_deletions):
     item = create_item(client, h["admin"])
     claim = submit_claim(client, h["alice"], item["id"]).json()
     report = submit_report(client, h["alice"], report_type="missing", photo=("a.png", png_bytes(), "image/png")).json()
@@ -333,6 +333,16 @@ def test_student_deletes_account_and_personal_data_is_anonymised(client, h, user
     assert settings.AWS_S3_BUCKET and "Contents" not in s3.list_objects_v2(Bucket=settings.AWS_S3_BUCKET, Prefix=key)
     assert client.get(f"{API}/auth/me", headers=h["alice"]).status_code == 403
     assert client.get(f"{API}/claims/{claim['id']}", headers=h["admin"]).json()["claim_status"] == "withdrawn"
+    assert clerk_deletions == [users["alice"][0].clerk_user_id]
+
+
+def test_account_deletion_succeeds_when_clerk_deletion_fails(client, h, users, Session, monkeypatch):
+    from app.services import clerk_users
+
+    monkeypatch.setattr(clerk_users, "delete_clerk_user", lambda clerk_user_id: False)
+    assert client.delete(f"{API}/users/me", headers=h["alice"]).status_code == 204
+    with Session() as db:
+        assert db.get(User, users["alice"][0].id).deleted_at is not None
 
 
 def test_account_with_approved_claim_cannot_be_deleted_and_admin_cannot_self_delete(client, h):
@@ -467,3 +477,22 @@ def test_preflight_reports_problems_without_values(monkeypatch, capsys):
 
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     assert preflight.main() == 0
+
+
+def test_preflight_warns_when_running_more_than_one_worker():
+    from app.preflight import scaling_warnings
+
+    assert scaling_warnings({}) == []
+    assert scaling_warnings({"WEB_CONCURRENCY": "1"}) == []
+    assert scaling_warnings({"WEB_CONCURRENCY": "abc"}) == []
+    assert "per process" in scaling_warnings({"WEB_CONCURRENCY": "4"})[0]
+
+
+def test_deferred_features_are_not_exposed(client, h):
+    paths = client.get("/api/v1/openapi.json").json()["paths"] if client.get("/api/v1/openapi.json").status_code == 200 else {}
+    for path in paths:
+        assert "redeem" not in path and "notification" not in path and "proxy" not in path and "department" not in path
+    assert client.post(f"{API}/claims/redeem", json={}, headers=h["admin"]).status_code in (404, 405, 422)
+    assert client.patch(f"{API}/users/me", json={"phone": "5551234567"}, headers=h["alice"]).status_code == 422
+    assert client.patch(f"{API}/users/me", json={"role": "administrator"}, headers=h["alice"]).status_code == 422
+    assert client.get(f"{API}/notifications", headers=h["alice"]).status_code == 404

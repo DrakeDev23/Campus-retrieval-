@@ -55,8 +55,8 @@ def register_middleware(app: FastAPI) -> None:
         if settings.is_deployed:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-        
-        
+
+
         logger.info(
             "request id=%s client=%s method=%s path=%s status=%s ms=%.1f",
             request_id, request.client.host if request.client else "-", request.method, request.url.path, response.status_code,

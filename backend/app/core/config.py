@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_QR_SECRET = "dev-only-change-me"
 _DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/campus_retrieval"
-_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", ""}  
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", ""}  # noqa: S104 (deny-list, not a bind address)
 _PLACEHOLDER_EMAIL_DOMAINS = {"example.edu", "example.com", "example.org", "example.test", "localhost"}
 
 
@@ -22,9 +22,9 @@ class Settings(BaseSettings):
     ]
 
     DATABASE_URL: str = _DEFAULT_DATABASE_URL
-    
+
     DB_CONNECT_TIMEOUT_SECONDS: int = 5
-    
+
     READINESS_TIMEOUT_SECONDS: float = 3.0
 
     CLERK_SECRET_KEY: str = ""
@@ -49,8 +49,8 @@ class Settings(BaseSettings):
     QR_SIGNING_SECRET: str = _DEFAULT_QR_SECRET
     QR_REFERENCE_TTL_HOURS: int = 72
 
-    
-    
+
+
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_IP_PER_MINUTE: int = 240
     RATE_LIMIT_SEARCH_PER_MINUTE: int = 60
@@ -60,12 +60,12 @@ class Settings(BaseSettings):
     MAX_PENDING_REPORTS_PER_USER: int = 20
     MAX_PHOTOS_PER_PARENT: int = 8
 
-    
+
     EMAIL_MAX_ATTEMPTS: int = 3
     EMAIL_RETRY_DELAY_SECONDS: float = 1.0
 
-    
-    
+
+
     PHOTO_RETENTION_DAYS: int = 90
 
     model_config = SettingsConfigDict(
@@ -88,14 +88,14 @@ class Settings(BaseSettings):
         """Unsafe settings for a staging or production deployment. Empty list means acceptable.
         Production additionally requires live Clerk keys. Messages never include secret values."""
         problems = []
-        live = not self.ENVIRONMENT.lower() == "staging"  
+        live = not self.ENVIRONMENT.lower() == "staging"
 
         if self.DEBUG:
             problems.append("DEBUG must be false")
         if self.QR_SIGNING_SECRET in {"", _DEFAULT_QR_SECRET} or len(self.QR_SIGNING_SECRET) < 32:
             problems.append("QR_SIGNING_SECRET must be a random value of at least 32 characters (not the default)")
 
-        
+
         if not self.CLERK_JWKS_URL.startswith("https://"):
             problems.append("CLERK_JWKS_URL must be set to an https:// URL")
         elif live and ".clerk.accounts.dev" in self.CLERK_JWKS_URL:
@@ -104,7 +104,7 @@ class Settings(BaseSettings):
         if not self.CLERK_SECRET_KEY.startswith(secret_prefixes):
             problems.append(f"CLERK_SECRET_KEY must be a {'production (sk_live_)' if live else 'Clerk (sk_test_/sk_live_)'} secret key")
 
-        
+
         origins = [o.rstrip("/") for o in self.BACKEND_CORS_ORIGINS]
         if not origins:
             problems.append("BACKEND_CORS_ORIGINS must list the deployed frontend origin(s)")
@@ -113,7 +113,7 @@ class Settings(BaseSettings):
             if origin == "*" or not origin.startswith("https://") or host in _LOCAL_HOSTS or host.endswith(".localhost"):
                 problems.append(f"BACKEND_CORS_ORIGINS entry {origin!r} must be an https:// origin that is not localhost")
 
-        
+
         db = urlsplit(self.DATABASE_URL)
         if not db.scheme.startswith("postgres"):
             problems.append("DATABASE_URL must be a PostgreSQL URL")
@@ -122,7 +122,7 @@ class Settings(BaseSettings):
         if db.username == "postgres" and db.password == "postgres":
             problems.append("DATABASE_URL uses the default postgres/postgres credentials")
 
-        
+
         if not self.AWS_S3_BUCKET or not self.AWS_REGION:
             problems.append("AWS_S3_BUCKET and AWS_REGION must be set")
         if bool(self.AWS_ACCESS_KEY_ID) != bool(self.AWS_SECRET_ACCESS_KEY):
@@ -134,7 +134,7 @@ class Settings(BaseSettings):
         if not 60 <= self.PRESIGNED_URL_TTL_SECONDS <= 3600:
             problems.append("PRESIGNED_URL_TTL_SECONDS must be between 60 and 3600")
 
-        
+
         if not self.RESEND_API_KEY.startswith("re_"):
             problems.append("RESEND_API_KEY must be set to a Resend API key")
         sender = self.EMAIL_FROM.rsplit("<", 1)[-1].rstrip(">").strip()

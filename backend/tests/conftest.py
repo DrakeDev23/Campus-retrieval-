@@ -19,7 +19,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import models  
 from app.core.clerk_auth import get_clerk_user_id
 from app.core.config import settings
 from app.core.database import Base, get_db
@@ -81,6 +80,16 @@ def emails(monkeypatch):
     return sent
 
 
+@pytest.fixture(autouse=True)
+def clerk_deletions(monkeypatch):
+    """Never call the real Clerk API from tests. Records the Clerk IDs asked to be deleted."""
+    from app.services import clerk_users
+
+    deleted = []
+    monkeypatch.setattr(clerk_users, "delete_clerk_user", lambda clerk_user_id: deleted.append(clerk_user_id) or True)
+    return deleted
+
+
 @pytest.fixture
 def Session():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -102,7 +111,7 @@ def _fake_clerk_user_id(request: Request) -> str:
 def client(Session, s3, emails, monkeypatch):
     from app.core import database
 
-    
+
     monkeypatch.setattr(database, "engine", Session.kw["bind"])
 
     def override_get_db():

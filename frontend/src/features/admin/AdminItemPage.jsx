@@ -159,7 +159,7 @@ function StatusActions({ item, onDone }) {
 function EditItem({ item, onSaved }) {
   const queryClient = useQueryClient();
   const [values, setValues] = useState(() => itemToValues(item));
-  const [errors, setErrors] = useState();
+  const [errors, setErrors] = useState({});
 
   const mutation = useMutation({
     mutationFn: (changes) => updateItem(item.id, changes),

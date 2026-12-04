@@ -38,7 +38,7 @@ def deliver(email: Email) -> bool:
     """Send with a bounded number of attempts. Never raises: a provider outage must not turn a
     committed business action into an error. Returns whether the message was accepted.
     Recipient addresses are not logged on failure."""
-    if email.to.endswith(".invalid"):  
+    if email.to.endswith(".invalid"):
         return False
     if not settings.RESEND_API_KEY:
         logger.info("Email not sent (RESEND_API_KEY unset): %r", email.subject)

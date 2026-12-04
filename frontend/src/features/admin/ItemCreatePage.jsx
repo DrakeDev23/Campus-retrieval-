@@ -15,7 +15,7 @@ export default function ItemCreatePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [values, setValues] = useState(emptyItem);
-  const [errors, setErrors] = useState();
+  const [errors, setErrors] = useState({});
 
   const mutation = useMutation({
     mutationFn: () => createItem(itemPayload(values, { forCreate: true })),

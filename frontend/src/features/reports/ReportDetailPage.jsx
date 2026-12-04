@@ -241,7 +241,7 @@ function EditReport({ report }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState(() => editable(report));
-  const [errors, setErrors] = useState();
+  const [errors, setErrors] = useState({});
 
   const mutation = useMutation({
     mutationFn: () => {

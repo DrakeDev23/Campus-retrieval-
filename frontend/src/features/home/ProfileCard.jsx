@@ -111,7 +111,7 @@ function NameForm({ user, onDone }) {
   const queryClient = useQueryClient();
   const [firstName, setFirstName] = useState(user.first_name || '');
   const [lastName, setLastName] = useState(user.last_name || '');
-  const [errors, setErrors] = useState();
+  const [errors, setErrors] = useState({});
 
   const mutation = useMutation({
     mutationFn: (changes) => updateMe(changes),

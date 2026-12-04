@@ -6,15 +6,34 @@ production, so a misconfigured container stops before it touches any database.
     python -m app.preflight
 """
 
+import os
 import sys
 
 from app.core.config import settings
+
+
+def scaling_warnings(environ=None) -> list[str]:
+    """Deployment assumptions that hold only for one API process (not startup blockers)."""
+    environ = os.environ if environ is None else environ
+    try:
+        workers = int(environ.get("WEB_CONCURRENCY", "1") or "1")
+    except ValueError:
+        workers = 1
+    if workers > 1:
+        return [
+            f"WEB_CONCURRENCY={workers}: rate-limit counters are per process, so effective limits are "
+            f"{workers}x higher, and queued emails are lost if a worker stops. Use one worker, or add a shared "
+            "limiter store and a durable email queue first."
+        ]
+    return []
 
 
 def main() -> int:
     if not settings.is_deployed:
         print(f"preflight: ENVIRONMENT={settings.ENVIRONMENT}, deployment checks skipped")
         return 0
+    for warning in scaling_warnings():
+        print(f"preflight: warning: {warning}", file=sys.stderr)
     problems = settings.production_problems()
     if problems:
         print(f"preflight: unsafe {settings.ENVIRONMENT} configuration:", file=sys.stderr)

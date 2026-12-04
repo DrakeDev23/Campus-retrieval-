@@ -50,12 +50,12 @@ settings.RESEND_API_KEY = ""
 _aws = mock_aws()
 _aws.start()
 
-from app.core import database  
-from app.core.clerk_auth import get_clerk_user_id  
-from app.main import app  
-from app.models.user import User  
-from app.services import email as notifications  
-from app.services import storage  
+from app.core import database  # noqa: E402
+from app.core.clerk_auth import get_clerk_user_id  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models.user import User  # noqa: E402
+from app.services import email as notifications  # noqa: E402
+from app.services import storage  # noqa: E402
 
 database.engine = database.make_engine(DATABASE_URL)
 database.SessionLocal.configure(bind=database.engine)

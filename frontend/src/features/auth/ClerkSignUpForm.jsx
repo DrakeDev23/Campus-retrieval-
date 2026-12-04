@@ -36,7 +36,7 @@ export default function ClerkSignUpForm() {
   const { isLoaded, signUp, setActive } = useSignUp();
   const [step, setStep] = useState('details'); 
   const [values, setValues] = useState(INITIAL);
-  const [errors, setErrors] = useState();
+  const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [showPasswords, setShowPasswords] = useState(false);
   const [loading, setLoading] = useState(false);

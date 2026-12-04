@@ -9,7 +9,7 @@ class PhotoResponse(ORMModel):
     id: uuid.UUID
     item_id: uuid.UUID | None
     report_id: uuid.UUID | None
-    s3_object_key: str | None  
+    s3_object_key: str | None
     presigned_url: str
     original_filename: str | None
     mime_type: str

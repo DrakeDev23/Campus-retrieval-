@@ -2,9 +2,13 @@
 
 ## 1. Introduction
 
-This document presents the implementation plan for the Item Finder / Campus Lost-and-Found Retrieval System. It translates the approved system architecture, database design, API design, module design, and security design into a structured, dependency-driven development roadmap for a pre-implementation undergraduate capstone project.
+This document presents the implementation plan for the Item Finder / Campus Lost-and-Found Retrieval System. It translates the approved system architecture, database design, API design, module design, and security design into a structured, dependency-driven development roadmap for an undergraduate capstone project.
 
-The project has not yet been implemented. This plan is a roadmap for future engineering work and must be treated as a planned development sequence rather than a description of completed work. All implementation tasks remain subject to validation, review, and approval.
+**Status: the MVP described in this plan is implemented** (backend, frontend, migrations, tests, production Docker/Compose). The phases below are kept as the delivery record and acceptance reference. Backend tests, frontend tests and the Playwright end-to-end suite run against the real FastAPI app and PostgreSQL.
+
+**Deferred, not implemented (Phase 2 / post-MVP):** faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption, PIN handover verification, in-app notification inbox, editable phone number.
+
+**Known production limits (single API process):** emails are sent with FastAPI `BackgroundTasks` with bounded retries and no durable queue; rate-limit counters are in process memory. `docker-compose.prod.yml` pins `WEB_CONCURRENCY=1` and preflight warns if it is raised. A durable queue and a shared limiter store (e.g. Redis) are required before running more than one worker or replica. The photo-retention job (`python -m app.maintenance purge-photos --execute`, Compose profile `ops`) must be scheduled externally, e.g. daily. Account deletion anonymises the local record and deletes the Clerk identity via the Clerk Backend API (best effort, logged on failure).
 
 The implementation strategy follows a phased, dependency-oriented delivery model. The project is organized so that foundational services—including persistence, authentication, and photo ingestion storage infrastructure—are completed before dependent domain features are implemented and before end-to-end security and user validation are performed. This eliminates the risk of building dependent features (such as photo-bearing report submissions) on an incomplete storage or authorization foundation.
 

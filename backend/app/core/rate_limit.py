@@ -73,7 +73,7 @@ def ip_rate_limit(request: Request) -> None:
 
 def user_rate_limit(scope: str, setting_name: str):
     """Dependency factory. `setting_name` is read at request time so limits can be tuned in tests."""
-    from app.api.deps import get_current_user  
+    from app.api.deps import get_current_user
 
     def dependency(user=Depends(get_current_user)) -> None:
         if not settings.RATE_LIMIT_ENABLED:
