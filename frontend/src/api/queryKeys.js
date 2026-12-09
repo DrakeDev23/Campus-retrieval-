@@ -2,6 +2,9 @@
 
 export const queryKeys = {
   currentUser: ['auth', 'me'],
+  admin: {
+    administrators: ['admin', 'administrators'],
+  },
   users: {
     all: ['users'],
     me: ['users', 'me'],

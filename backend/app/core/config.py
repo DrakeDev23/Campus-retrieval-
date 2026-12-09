@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = _DEFAULT_DATABASE_URL
 
     DB_CONNECT_TIMEOUT_SECONDS: int = 5
+    LOCK_TIMEOUT_SECONDS: float = 10.0  # max wait for an item row lock (claim review, status change)
 
     READINESS_TIMEOUT_SECONDS: float = 3.0
 
@@ -33,7 +34,8 @@ class Settings(BaseSettings):
     CLERK_JWKS_CACHE_TTL_SECONDS: int = 3600
     CLERK_API_URL: str = "https://api.clerk.com/v1"
 
-    INITIAL_ADMIN_EMAIL: str = ""
+    FRONTEND_BASE_URL: str = ""  # where invitation links point; empty = first BACKEND_CORS_ORIGINS entry
+    ADMIN_INVITE_TTL_DAYS: int = 14
 
     AWS_S3_BUCKET: str = "campus-lost-and-found"
     AWS_REGION: str = "us-east-1"
@@ -42,6 +44,7 @@ class Settings(BaseSettings):
     AWS_S3_ENDPOINT_URL: str = ""
     PRESIGNED_URL_TTL_SECONDS: int = 900
     MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
+    MAX_IMAGE_PIXELS: int = 40_000_000  # decoded size cap against decompression bombs
 
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "Campus Lost & Found <no-reply@example.edu>"
@@ -74,6 +77,10 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=True,
     )
+
+    @property
+    def frontend_base_url(self) -> str:
+        return (self.FRONTEND_BASE_URL or (self.BACKEND_CORS_ORIGINS[0] if self.BACKEND_CORS_ORIGINS else "")).rstrip("/")
 
     @property
     def is_production(self) -> bool:
