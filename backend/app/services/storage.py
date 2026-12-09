@@ -6,6 +6,7 @@
 - Objects are written private with SSE-S3 and read through 15-minute presigned GET URLs.
 """
 
+import io
 import logging
 import re
 import threading
@@ -17,12 +18,15 @@ import magic
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import settings
 from app.models.enums import ALLOWED_IMAGE_MIME_TYPES
 
 logger = logging.getLogger(__name__)
 
+_PIL_FORMATS = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
 _EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 _GENERIC_CONTENT_TYPES = {"", "application/octet-stream"}
 _UNSAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9._ -]")
@@ -79,6 +83,38 @@ def sanitize_filename(filename: str | None) -> str | None:
     return name[:255] or None
 
 
+def _reencode(data: bytes, mime_type: str) -> bytes:
+    """Decode the whole image and write it out again (security-design.md §9.1).
+
+    This rejects files that only look like images (truncated or polyglot data), refuses
+    decompression bombs, applies EXIF rotation and drops all metadata, including the GPS
+    position and camera details phones embed. Animated images keep their first frame."""
+    expected = _PIL_FORMATS[mime_type]
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format != expected:
+                raise ValueError("format mismatch")
+            if image.width * image.height > settings.MAX_IMAGE_PIXELS:
+                raise HTTPException(
+                    status.HTTP_413_CONTENT_TOO_LARGE, f"Images can be at most {settings.MAX_IMAGE_PIXELS // 1_000_000} megapixels."
+                )
+            image.load()
+            image = ImageOps.exif_transpose(image)
+            if expected == "JPEG" and image.mode not in ("RGB", "L"):
+                image = image.convert("RGB")
+            options = {"JPEG": {"quality": 90, "optimize": True}, "PNG": {"optimize": True}, "WEBP": {"quality": 90}}[expected]
+            out = io.BytesIO()
+            image.save(out, format=expected, **options)
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError, EOFError):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The file is not a valid JPEG, PNG, or WebP image.") from None
+    result = out.getvalue()
+    if len(result) > settings.MAX_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"Photos must be {settings.MAX_UPLOAD_BYTES // (1024 * 1024)} MB or smaller.")
+    return result
+
+
 async def read_validated_image(upload: UploadFile) -> ValidatedImage:
     """413 if larger than MAX_UPLOAD_BYTES, 422 if empty, 415 if the bytes are not JPEG/PNG/WebP
     or do not match a declared image Content-Type."""
@@ -103,6 +139,7 @@ async def read_validated_image(upload: UploadFile) -> ValidatedImage:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The file content does not match its declared type."
         )
+    data = await run_in_threadpool(_reencode, data, detected)
     return ValidatedImage(data, detected, _EXTENSIONS[detected], sanitize_filename(upload.filename))
 
 

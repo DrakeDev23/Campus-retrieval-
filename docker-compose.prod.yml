@@ -56,6 +56,7 @@ services:
     environment:
       API_UPSTREAM: http://api:8000
       CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-}
+      # CONTENT_SECURITY_POLICY_REPORT_ONLY keeps the image default (a report-only policy). Add it here to change it.
     ports:
       - "8080:8080"
     networks: [internal]

@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core import audit
 from app.core.config import settings
 from app.core.errors import api_error
 from app.models.claim import ACTIVE_CLAIM_STATUSES, Claim
@@ -29,17 +30,26 @@ from app.schemas.claim import (
 )
 from app.schemas.common import Page
 from app.services import email as notifications
-from app.services import qr
-from app.services.common import conflict, forbidden, is_admin, not_found, user_summary, users_by_id, utcnow
+from app.services import privacy, qr
+from app.services.common import conflict, forbidden, is_admin, lock_row, not_found, user_summary, users_by_id, utcnow
 
 COMPETING_CLAIM_NOTE = "Competing claim approved"
 _PICKUP_STATUSES = {ClaimStatus.APPROVED, ClaimStatus.CLOSED}
 
 
 
+def item_summary(item: Item, viewer: User) -> ClaimItemSummary:
+    """The item inside a claim response. Students get the same masked text as the catalog."""
+    summary = ClaimItemSummary.model_validate(item)
+    if is_admin(viewer):
+        return summary
+    text = privacy.public_item_text(item)
+    return summary.model_copy(update={"title": text["title"], "location_found_or_lost": text["location_found_or_lost"]})
+
+
 def to_response(claim: Claim, viewer: User, item: Item | None, claimant: User | None = None):
     data = {c: getattr(claim, c) for c in ClaimPublicResponse.model_fields if c != "item"}
-    data["item"] = ClaimItemSummary.model_validate(item) if item else None
+    data["item"] = item_summary(item, viewer) if item else None
     if not is_admin(viewer):
         return ClaimPublicResponse.model_validate(data)
     data["reviewed_by_user_id"] = claim.reviewed_by_user_id
@@ -93,9 +103,7 @@ def get_for(db: Session, viewer: User, claim_id: uuid.UUID) -> Claim:
 
 
 def _lock_item(db: Session, item_id: uuid.UUID) -> Item:
-    item = db.scalar(
-        select(Item).where(Item.id == item_id).with_for_update().execution_options(populate_existing=True)
-    )
+    item = lock_row(db, select(Item).where(Item.id == item_id).with_for_update().execution_options(populate_existing=True))
     if item is None:
         raise not_found("item", item_id)
     return item
@@ -103,11 +111,9 @@ def _lock_item(db: Session, item_id: uuid.UUID) -> Item:
 
 
 def create(db: Session, student: User, body: ClaimCreate) -> tuple[Claim, Item, list]:
-    item = db.scalar(
-        select(Item)
-        .where(Item.id == body.item_id, Item.deleted_at.is_(None))
-        .with_for_update()
-        .execution_options(populate_existing=True)
+    item = lock_row(
+        db,
+        select(Item).where(Item.id == body.item_id, Item.deleted_at.is_(None)).with_for_update().execution_options(populate_existing=True),
     )
     if item is None or item.item_status != ItemStatus.ACTIVE:
         raise not_found("item", body.item_id)
@@ -137,7 +143,7 @@ def create(db: Session, student: User, body: ClaimCreate) -> tuple[Claim, Item, 
     except IntegrityError:
         db.rollback()
         raise conflict("You already have an active claim on this item.") from None
-    return claim, item, [notifications.claim_submitted(student.email, item.title)]
+    return claim, item, [notifications.claim_submitted(student.email, privacy.display_title(item))]
 
 
 def list_for_user(db: Session, user: User, *, claim_status: ClaimStatus | None, page: int, page_size: int) -> Page:
@@ -230,13 +236,18 @@ def review(db: Session, admin: User, claim_id: uuid.UUID, body: ClaimReview) -> 
         _record(db, claim, ClaimStatus.REJECTED, admin, body.review_note)
         claim.resolved_at = now
     db.commit()
+    audit.record(
+        "claim_reviewed", admin.id, "claim", claim.id,
+        decision=body.decision, item_id=item.id, auto_rejected=len(competing),
+    )
 
     people = users_by_id(db, [claim.claimant_user_id, *(c.claimant_user_id for c in competing)])
+    title = privacy.display_title(item)  # recipients are claimants: never the raw sensitive title
     if body.decision == ReviewDecision.APPROVED:
-        emails = [notifications.claim_approved(people[claim.claimant_user_id].email, item.title)]
+        emails = [notifications.claim_approved(people[claim.claimant_user_id].email, title)]
     else:
-        emails = [notifications.claim_rejected(people[claim.claimant_user_id].email, item.title)]
-    emails += [notifications.claim_rejected(people[c.claimant_user_id].email, item.title) for c in competing]
+        emails = [notifications.claim_rejected(people[claim.claimant_user_id].email, title)]
+    emails += [notifications.claim_rejected(people[c.claimant_user_id].email, title) for c in competing]
     return claim, item, competing, emails
 
 

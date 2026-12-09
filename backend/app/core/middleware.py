@@ -5,7 +5,7 @@ import re
 import time
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
@@ -23,7 +23,36 @@ def max_request_bytes() -> int:
     return settings.MAX_UPLOAD_BYTES + _MULTIPART_OVERHEAD_BYTES
 
 
+class BodyLimitMiddleware:
+    """Counts the request body as it streams in and stops at the limit. The Content-Length check
+    in `request_context` cannot see chunked uploads (no Content-Length), which the multipart
+    parser would otherwise buffer to disk in full before any size check runs. The 413 is an
+    HTTPException so FastAPI passes it through (any other exception becomes a 400) to the
+    normal error handlers."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        limit, received = max_request_bytes(), 0
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    raise HTTPException(413, f"Requests must be {settings.MAX_UPLOAD_BYTES // (1024 * 1024)} MB or smaller.")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
 def register_middleware(app: FastAPI) -> None:
+    app.add_middleware(BodyLimitMiddleware)
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         supplied = request.headers.get("x-request-id", "")

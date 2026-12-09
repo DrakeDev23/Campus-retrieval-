@@ -19,4 +19,4 @@ router = APIRouter(tags=["QR codes"])
 @router.get("/claims/{claim_id}/qr", response_model=QrReferenceResponse)
 def claim_qr(claim_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     claim = claims.get_for(db, user, claim_id)
-    return qr.pickup_card(claim, db.get(Item, claim.item_id))
+    return qr.pickup_card(claim, db.get(Item, claim.item_id), user)

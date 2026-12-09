@@ -14,7 +14,7 @@ from app.models.enums import ClaimStatus
 from app.models.item import Item
 from app.models.user import User
 from app.schemas.claim_message import MessageCreate, MessageResponse
-from app.services import claims
+from app.services import claims, privacy
 from app.services import email as notifications
 from app.services.common import conflict, is_admin, users_by_id
 
@@ -55,5 +55,5 @@ def post_message(db: Session, viewer: User, claim_id: uuid.UUID, body: MessageCr
         claimant = db.get(User, claim.claimant_user_id)
         item = db.get(Item, claim.item_id)
         if claimant is not None and claimant.is_active and claimant.deleted_at is None and item is not None:
-            emails.append(notifications.claim_message_received(claimant.email, item.title))
+            emails.append(notifications.claim_message_received(claimant.email, privacy.display_title(item)))
     return _response(message, viewer), emails
