@@ -108,7 +108,7 @@ All tables use lowercase snake_case naming, consistent with PostgreSQL conventio
 | first_name | VARCHAR(255) | NULL | Copied from Clerk at first sign-in; editable through `PATCH /users/me` |
 | last_name | VARCHAR(255) | NULL | As above |
 | student_id | VARCHAR(32) | NULL, UNIQUE | Digits of a Clerk username of the form `s<6-10 digits>`; never editable by the user; visible to administrators only |
-| role | VARCHAR(32) | NOT NULL | Allowed values: `student`, `administrator`. Initial admin accounts are assigned via backend bootstrap / database seeding (`INITIAL_ADMIN_EMAIL`), never from client metadata |
+| role | VARCHAR(32) | NOT NULL | Allowed values: `student`, `administrator`. Administrators are assigned through an invitation (`admin_invitations`) or `python -m app.cli create-admin`, never from client metadata |
 | is_active | BOOLEAN | NOT NULL, DEFAULT true | Account active flag |
 | created_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Audit timestamp |
 | updated_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Modification timestamp |
@@ -640,7 +640,7 @@ The following design decisions are formally established:
 - **Report Promotion and Canonical Items (AUD-CRIT-002):** Established. Approved found reports create canonical items (`items`). Approved missing reports remain inquiry records in `item_reports` and do not generate claimable items.
 - **Competing Claims Policy (AUD-CRIT-003):** Established. Multiple simultaneous pending claims are permitted on an active item. Approving one claim auto-rejects all other competing pending claims via a locked database transaction.
 - **Internal Staff Notes Protection (AUD-CRIT-004):** Established. Notes in `claims.review_note` and `claim_status_history.note` represent internal staff review rationale and are redacted in student-facing response models.
-- **Administrator Provisioning:** Established. Initial administrators are provisioned via controlled backend bootstrap / database seeding using an environment configuration whitelist (`INITIAL_ADMIN_EMAIL`), never from client-controlled claims.
+- **Administrator Provisioning:** Established. Administrators are provisioned through invitations (`admin_invitations`) or `python -m app.cli create-admin`, never from client-controlled claims.
 - **Search Visibility:** Established. Public and student queries filter strictly for `item_status = 'active'`. Non-active items and missing reports are excluded.
 - **QR Code Workflow (AUD-CRIT-005):** Scope Decision. QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP release. Physical item handover is managed directly by staff in the admin portal.
 - **Operational Policies Deferred to Deployment:** Automated data retention schedules (purging resolved items and historical claim messages after N semesters) and database backup rotation policies are operational tasks deferred to production deployment configuration.

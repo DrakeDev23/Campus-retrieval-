@@ -61,7 +61,7 @@ This module manages the identity lifecycle of the application, including authent
 - validate Clerk session tokens
 - resolve the authenticated user from the verified Clerk identity
 - load or initialize the local application user profile
-- assign or read the user role (administrators are provisioned via backend bootstrap / database seeding using an environment configuration whitelist `INITIAL_ADMIN_EMAIL`, never via client-supplied role parameters)
+- assign or read the user role (administrators are provisioned through invitations or `python -m app.cli create-admin`, never via client-supplied role parameters)
 - support profile retrieval and permitted updates
 - enforce backend authorization for protected routes
 

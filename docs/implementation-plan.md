@@ -267,7 +267,7 @@ Implement secure authentication via Clerk token verification, local user record 
 - Frontend Clerk React SDK integration
 - Backend Clerk JWT verification using JWKS
 - Local user auto-provisioning and role lookup
-- Initial administrator bootstrap via `INITIAL_ADMIN_EMAIL`
+- Administrator provisioning via invitations and `python -m app.cli create-admin` (replaces the originally planned environment-variable bootstrap)
 - FastAPI authorization dependencies (`require_auth`, `require_role`, `require_admin`)
 - BOLA/IDOR prevention foundation
 
@@ -276,7 +276,7 @@ Implement secure authentication via Clerk token verification, local user record 
 - Configure Axios/Fetch interceptor to attach `Authorization: Bearer <token>` to all API requests.
 - Implement backend `get_current_user` dependency validating JWT signatures against Clerk JWKS endpoints.
 - Synchronize Clerk user profile to local `users` table on first authenticated request.
-- Implement bootstrap mechanism: if `user.email == settings.INITIAL_ADMIN_EMAIL`, assign `role = 'administrator'`.
+- Implement administrator provisioning: assign `role = 'administrator'` when the verified email has a pending, unexpired invitation (`admin_invitations`); the first invitation is created with `python -m app.cli create-admin`.
 - Implement RBAC dependencies: `require_student`, `require_admin`.
 - Ensure role checks are evaluated strictly against the verified database record, not untrusted JWT claims.
 - Implement automated tests for token validation: missing token, expired token, signature tampering, unauthorized role access.
@@ -948,7 +948,7 @@ All architectural decisions identified during the technical documentation audit 
 4. **Internal Staff Notes (AUD-CRIT-004):** Established. Internal staff notes in `claims.review_note` and `claim_status_history.note` are redacted from student responses via separate Pydantic response models (`ClaimStatusHistoryPublicResponse` vs `ClaimStatusHistoryAdminResponse`).
 5. **QR Code Workflow (AUD-CRIT-005):** Established. Automated QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP. QR codes serve as informational reference cards for pickup; physical handover is confirmed manually by staff in the admin portal.
 6. **Implementation Dependencies (AUD-CRIT-006):** Established. Storage and photo ingestion foundation is scheduled in Phase 5, before Reporting in Phase 6.
-7. **Administrator Provisioning:** Established. Controlled backend bootstrap via `INITIAL_ADMIN_EMAIL` during initial user synchronization.
+7. **Administrator Provisioning:** Established. Invitation-based provisioning during user synchronization; the first administrator is created with `python -m app.cli create-admin`.
 8. **Catalog Visibility:** Established. Students query `item_status = 'active'` only; missing reports and non-active items are excluded.
 9. **Claim Concurrency:** Established. Multiple pending claims allowed (`uq_active_claim_per_user` permits one active claim per student per item); claim approval acquires a pessimistic lock (`SELECT ... FOR UPDATE`) and atomically rejects competing pending claims.
 10. **Retention Policies:** Established. Soft deletion via `deleted_at` is implemented in the schema. Automated purge cron jobs are deferred to post-MVP production maintenance.

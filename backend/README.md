@@ -173,9 +173,11 @@ token>` header. Any failure is a 401 with a fixed message. It checks:
 - `azp` must be one of `BACKEND_CORS_ORIGINS`; the CORS list and the accepted token origins are one list
 
 On a Clerk user's first request the local `users` row is created with role `student`, copying the
-primary verified email, name and student ID from the Clerk Backend API. If that email equals
-`INITIAL_ADMIN_EMAIL`, the row is created as `administrator`. This bootstrap only applies when the
-row is created; later role changes are made in the database. Roles are only ever read from the
+primary verified email, name and student ID from the Clerk Backend API. If that email has
+a pending, unexpired administrator invitation, the row is created as `administrator`. Invitations
+come from the Administrators page or, for the first administrator, from
+`python -m app.cli create-admin --email <email>` (in Docker:
+`docker compose exec backend python -m app.cli create-admin --email <email>`). Roles are only ever read from the
 database, never from the token or Clerk metadata. `require_admin` and `require_student` return 403
 for other roles.
 

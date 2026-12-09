@@ -260,7 +260,7 @@ sequenceDiagram
 
 This flow describes the authentication process. The frontend receives a valid Clerk session token, passes it to the backend in the HTTP Authorization header, and the FastAPI backend verifies the token before creating or retrieving the associated application user profile. Authentication confirms identity, but authorization remains a separate backend responsibility.
 
-Administrator role assignment is handled through a secure backend bootstrap or database seeding mechanism using an environment configuration whitelist (e.g., `INITIAL_ADMIN_EMAIL`), never by trusting user-editable frontend payloads or public Clerk metadata.
+Administrator role assignment is handled through an administrator invitation (created on the Administrators page, or for the first administrator with `python -m app.cli create-admin --email <email>`), never by trusting user-editable frontend payloads or public Clerk metadata.
 
 ### 6.2 Found-Item Reporting with Photo Upload and Item Approval Transfer
 
@@ -455,7 +455,7 @@ Role-based access control is required to distinguish between student and adminis
 - Administrators review reports, create/manage canonical items, review all claims, manage item statuses, and conduct moderation operations.
 
 **Administrator Provisioning:**
-Initial administrator accounts are provisioned exclusively through a controlled backend bootstrap or database seeding process using an environment variable whitelist (e.g., `INITIAL_ADMIN_EMAIL`), or direct database administration in PostgreSQL. The backend never trusts client-supplied role claims, frontend state, or user-editable Clerk public metadata to assign administrative privileges, preventing unauthorized privilege escalation.
+Administrator accounts are provisioned exclusively through an administrator invitation (created on the Administrators page, or for the first administrator with `python -m app.cli create-admin --email <email>`), or direct database administration in PostgreSQL. The backend never trusts client-supplied role claims, frontend state, or user-editable Clerk public metadata to assign administrative privileges, preventing unauthorized privilege escalation.
 
 ### 7.3 Resource Ownership and BOLA / IDOR Prevention
 

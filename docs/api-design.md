@@ -128,7 +128,7 @@ Clerk is the source of identity, while the local PostgreSQL users table stores t
 The system defines two primary roles:
 
 - `student`: Standard campus user authenticated through Clerk.
-- `administrator`: Campus staff member authorized for moderation, claim review, and item management. Assigned exclusively through controlled backend bootstrap / database seeding (`INITIAL_ADMIN_EMAIL`), never through user-controlled client requests or public Clerk metadata.
+- `administrator`: Campus staff member authorized for moderation, claim review, and item management. Assigned exclusively through an administrator invitation (created on the Administrators page, or for the first administrator with `python -m app.cli create-admin --email <email>`) or direct database administration, never through user-controlled client requests or public Clerk metadata.
 
 | Resource / Action | Student | Administrator |
 |---|---|---|
@@ -957,7 +957,7 @@ All endpoints in section 6 are implemented. Not implemented, by decision (Phase 
 | `PATCH /admin/administrators/{user_id}` body `{action: "deactivate" \| "reactivate" \| "demote"}` | 409 if the change would leave no active administrator (also when it targets the caller); 404 if the user is not an administrator |
 | `DELETE /admin/administrators/invitations/{invitation_id}` | Revoke a pending invitation (also revoked in Clerk, best effort) |
 
-Provisioning rule (`GET /auth/me` on first sight of a Clerk user): administrator if the verified email equals `INITIAL_ADMIN_EMAIL` or has a pending, unexpired invitation; otherwise student, and a student without a valid student ID (Clerk username `s` plus 6 to 10 digits) gets 403 and no account. An existing active student whose verified address later gets a pending invitation is promoted at their next authenticated request, and the invitation is marked used in the same transaction as the role change (never before the role is granted). Invitation and address are compared trimmed and lower-cased on both sides. The role is never read from Clerk. Every promote, demote, deactivate and reactivate writes an `app.audit` line.
+Provisioning rule (`GET /auth/me` on first sight of a Clerk user): administrator if the verified email has a pending, unexpired invitation (the first one is created with `docker compose exec backend python -m app.cli create-admin --email <email>`); otherwise student, and a student without a valid student ID (Clerk username `s` plus 6 to 10 digits) gets 403 and no account. An existing active student whose verified address later gets a pending invitation is promoted at their next authenticated request, and the invitation is marked used in the same transaction as the role change (never before the role is granted). Invitation and address are compared trimmed and lower-cased on both sides. The role is never read from Clerk. Every promote, demote, deactivate and reactivate writes an `app.audit` line.
 
 ### 17.2 Deferred from the MVP (see `product-manager-specification.md`)
 

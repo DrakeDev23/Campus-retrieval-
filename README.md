@@ -110,11 +110,18 @@ cd frontend && E2E_DATABASE_URL=... npm run test:e2e   # real API + PostgreSQL; 
 
 Administrators never need a student ID. Students still must have one (6 to 10 digits).
 
-**First administrator (once).** Set `INITIAL_ADMIN_EMAIL` in `backend/.env`, then recreate the API
-(`docker compose up -d --force-recreate backend`; a plain restart keeps the old environment). Create
-that user in the Clerk dashboard (Users, Create user, with a password and a verified email) and sign in
-at `/admin/login`. The account is created as administrator without a student ID. This only applies
-when the account is first created. In Clerk, Username must be enabled but **not required**.
+**First administrator (once).** Run this with the stack up:
+
+```bash
+docker compose exec backend python -m app.cli create-admin --email <email>
+```
+
+If that address already has an account here, it is promoted at once. Otherwise an invitation is recorded
+and Clerk e-mails a sign-up link; the person becomes an administrator when they first sign in with that
+verified address. If the person already has a Clerk account (for example one you created in the Clerk
+dashboard with a password and a verified email), add `--no-invite-email` and they sign in at
+`/admin/login`. Administrators do not need a student ID. In Clerk, Username must be enabled but
+**not required**. There is no environment variable for this.
 
 **Add a successor.** Sign in at `/admin/login`, open **Administrators** in the sidebar and use
 **Add administrator** (name and email).
