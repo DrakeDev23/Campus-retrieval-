@@ -1,7 +1,7 @@
 # Product Management Specification & Engineering Sprint Plan
 ## Campus Lost-and-Found Retrieval System (ItemFinder)
 
-**Document Status:** Approved & Active  
+**Document Status:** Product roadmap. For what is built, §11 (MVP delivery status) is authoritative.  
 **Author:** Lead Product Manager  
 **Collaborators:** UI/UX Lead, Lead Software Engineer, QA Engineering Lead, Campus Safety Operations  
 **Target Repository:** `campus-retrieval/frontend` & `campus-retrieval/backend`  
@@ -436,4 +436,34 @@ To measure whether the platform genuinely improves life for students, teachers, 
 2. **Claim Resolution SLA:** **80% of valid claims** progress from Stage 1 (Submitted) to Stage 4 (Retrieval Authorized) within **24–48 hours**.
 3. **Zero PII Exposure:** **0 incidents** of unmasked student ID numbers, home addresses, or internal staff notes leaking to unauthorized users.
 4. **Item Recovery Rate:** Measurable increase in successful handovers (Stage 6: Retrieved) vs. unclaimed items archived at semester end.
+
+---
+
+## 11. MVP Delivery Status (reconciled with the implementation)
+
+The frontend file names used in §5 and §8 (`AuthContext.jsx`, `ReportFoundModal.jsx`, `BrowseFoundItemsPage.jsx`, `ItemCard.jsx`, `AdminClaimReviewPage.jsx`, `ClaimMessagesThread.jsx`, `src/services/*`, `src/models/index.js`) come from the original prototype and do not exist. The implemented equivalents are:
+
+| Spec name | Implemented in |
+|---|---|
+| `src/services/*` | `frontend/src/api/services/` (`itemsService.js`, `claimsService.js`, `reportsService.js`, `messagesService.js`, `qrService.js`, `usersService.js`, `authService.js`) |
+| `AuthContext.jsx` | `frontend/src/auth/` (Clerk identity, `CurrentUserProvider.jsx`, route guards) |
+| `ReportFoundModal.jsx` | `frontend/src/features/reports/ReportFormPage.jsx` |
+| `BrowseFoundItemsPage.jsx`, `ItemCard.jsx` | `frontend/src/features/items/ItemSearchPage.jsx`, `ItemResultCard.jsx`, `ItemFilters.jsx` |
+| `AdminClaimReviewPage.jsx` | `frontend/src/features/admin/AdminItemClaimsPage.jsx`, `ClaimsReviewQueue.jsx` |
+| `ClaimMessagesThread.jsx` | `frontend/src/features/claims/ClaimMessagesThread.jsx` |
+| `AdminVerifyPassPage.jsx`, `RetrievalPassPage.jsx` | Not built. Handover is `HandoverQueue.jsx` (admin) and the pickup card is `QrPickupCard.jsx` (student) |
+| `location_building`, `location_room` columns | Not built. One `location_found_or_lost` text column; see DEV-103 below |
+
+| Task | MVP status | What exists | Deferred to Phase 2 |
+|---|---|---|---|
+| DEV-101 faculty role | Phase 2 (§5 banner) | `student` and `administrator` only | Faculty role, department field |
+| DEV-102 classroom sweep | Phase 2 | Single-item report form (`POST /reports`) | Batch intake, department custody options |
+| DEV-103 location filters | **MVP, delivered with one scope decision** | Building filter (substring on location), "Found" date presets (today, 3 days, week) mapped to `found_from`/`found_to`, keyword search that also matches room numbers, filter state in the URL, one-click clear, empty state with a "Report a missing item" link | Separate floor/room pickers and `location_building`/`location_room` columns. They need a schema change and a controlled location list that the approved database design does not contain |
+| DEV-104 privacy shield | **MVP, delivered** | No photos and masked 9-10 digit numbers for sensitive items everywhere students see them (catalog, claims, QR card, e-mail, search filters); e-mail addresses and phone numbers masked in all student-facing item text; admins see everything. Details: `security-design.md` §20.1 | Blur overlays on photos (students get no photo at all, which is stricter), OCR of photo contents |
+| DEV-105 concurrency-safe approval | **MVP, delivered** | Item row lock, atomic auto-rejection of competing claims, 409 for the loser, bounded lock wait with a "refresh" 409, confirmation dialog stating how many competing claims will be rejected (`AdminItemClaimsPage.jsx`), e-mail to all affected claimants | In-app notification inbox (§6.9 of the API design) |
+| DEV-106 retrieval pass and proxy | Phase 2 | Informational pickup card with signed reference (`GET /claims/{id}/qr`); staff confirm handover | Pass code, PIN, countdown, proxy delegation, receipts |
+| DEV-107 messaging | **MVP core delivered; extras deferred by decision** | Private claimant-admin thread, 10-second polling, strict participant checks, closed thread after withdrawal or handover, e-mail to the claimant when staff write (no message body in the mail) | File attachments, read receipts, unread-message badges, system-event messages in the thread. None is in the approved API or database design (`claim_messages` has only `content`); each needs new columns or tables and endpoints. Status changes are visible in the claim timeline (`ClaimTimeline.jsx`) |
+| DEV-108 officer verification | Phase 2 | Handover recorded with `PATCH /items/{id}/status` to `resolved` (claim becomes `closed`) | Scan/PIN verification, receipts, duplicate-scan log |
+
+The deferrals marked "by decision" were made because the approved API and database designs, which `documentation-review.md` records as the contract, do not contain them. If the project owner wants them in the MVP, they need a design change first, then a migration.
 

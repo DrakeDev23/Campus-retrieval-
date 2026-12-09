@@ -14,7 +14,7 @@ not implemented.
 - **API Framework:** FastAPI
 - **Data Validation & Settings:** Pydantic v2 & Pydantic-Settings
 - **ORM, Database & Migrations:** SQLAlchemy 2, PostgreSQL (Neon), Alembic
-- **Storage:** AWS S3 via boto3, upload type detection with python-magic (libmagic)
+- **Storage:** AWS S3 via boto3, upload type detection with python-magic (libmagic), image decoding and re-encoding with Pillow
 - **Email:** Resend
 - **Server:** Uvicorn (ASGI)
 - **Testing & linting:** Pytest, HTTPX, moto (in-memory S3), Ruff
@@ -106,6 +106,10 @@ pytest
 TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/campus_retrieval_test pytest
 DATABASE_URL=$TEST_DATABASE_URL alembic upgrade head && DATABASE_URL=$TEST_DATABASE_URL alembic check
 ```
+
+`alembic/env.py` imports `app.models`, so `alembic check` and `alembic revision --autogenerate`
+see every table from a fresh process. `tests/test_postgres.py::test_alembic_check_cli_passes_from_a_fresh_process`
+runs the real CLI to keep it that way.
 
 In Docker, on the same Python as production: `docker build --target test -t campus-api-test . &&
 docker run --rm -e TEST_DATABASE_URL=... campus-api-test`.

@@ -2,7 +2,7 @@
 
 ## 1. Introduction
 
-This document defines the proposed security design for the Item Finder / Campus Lost-and-Found Retrieval System. It is a pre-implementation security specification for an undergraduate capstone project and is intended to guide the design, review, and future implementation of the system without claiming that the security controls described here are already deployed.
+This document defines the proposed security design for the Item Finder / Campus Lost-and-Found Retrieval System. It is the security specification for an undergraduate capstone project. Section 20 records which controls are implemented and tested, which depend on configuration, and which are known limitations. Nothing here has been verified against live Clerk, AWS S3 or Resend.
 
 The security design is based on the authoritative project documentation for the system architecture, database design, API design, and module design. It remains consistent with the established technology stack and workflows:
 
@@ -744,4 +744,57 @@ The Item Finder / Campus Lost-and-Found Retrieval System is a campus-oriented ap
 
 The core principle of this security design is that identity and authorization are enforced by the FastAPI backend using validated Clerk session metadata and resource-aware permission checks. The system must prevent object-level authorization failures, ensure that all state transitions are valid and auditable, protect item photo uploads and S3 metadata, and minimize disclosure in email and QR workflows.
 
-The proposed security design does not claim that the implementation already exists. Instead, it establishes the security requirements that should be met during implementation, testing, and deployment review. This preserves the academic and pre-implementation nature of the capstone project while providing a structured basis for future engineering and validation work.
+This document establishes the security requirements for the system. Section 20 states how far the implementation meets them.
+
+---
+
+## 20. Implementation Status, Privacy Shield and Known Limitations
+
+### 20.1 Privacy shield (PM spec DEV-104)
+
+All student-facing item text goes through `backend/app/services/privacy.py`:
+
+- Sensitive items (`items.is_sensitive`, ID/wallet/document categories): no photos for students; 9 to 10 digit numbers in title, description and location become `[hidden]`.
+- All items: e-mail addresses and phone-number-like digit groups are masked for students.
+- The same functions serve catalog rows, item detail, the item inside claim responses, QR pickup cards and e-mail bodies, so there is one rule to maintain.
+- Search cannot be used to probe masked text: `keyword`, `location` and `sort=title` ignore the free text of sensitive items for students, and the excluded rows are also left out of `total` and pagination.
+- Administrators see stored text and all photos.
+
+Tests: `backend/tests/test_privacy.py`, `test_hardening.py`, `frontend/e2e/student.spec.js`.
+
+### 20.2 Audit trail (section 13.1)
+
+Claims: append-only `claim_status_history`. Report decisions, claim decisions, item creation, item edits and item status changes: one `app.audit` log line each (`backend/app/core/audit.py`) with actor ID, resource ID and decision or status values only. No notes, no item text. Retention of these lines belongs to the log collector; there is no audit table for items or reports in the MVP schema. Test: `backend/tests/test_audit.py`.
+
+### 20.3 Upload handling (section 9)
+
+Beyond size, magic-byte and declared-type checks: images are fully decoded and re-encoded (`storage._reencode`), which rejects truncated or polyglot files, removes metadata including GPS position, and caps decoded size at `MAX_IMAGE_PIXELS`. Request bodies are counted while streaming (`BodyLimitMiddleware`), so chunked uploads without `Content-Length` are stopped at `MAX_UPLOAD_BYTES` plus 512 KB. Tests: `backend/tests/test_uploads.py`, `test_photos.py`.
+
+### 20.4 Concurrency
+
+Item row locks have a bounded wait (`LOCK_TIMEOUT_SECONDS`); a timed-out request returns 409 with a "refresh" message. Test: `backend/tests/test_postgres.py::test_lock_timeout_gives_409_asking_the_admin_to_refresh` (needs PostgreSQL).
+
+### 20.5 Content-Security-Policy
+
+The nginx image sends an enforced CSP only when `CONTENT_SECURITY_POLICY` is set, and a default policy in **report-only** mode otherwise. The default is not verified against a live Clerk instance, so the site has no enforced CSP until an operator completes the steps in `frontend/README.md`.
+
+### 20.5a Administrator accounts
+
+- **Where the role comes from:** only `users.role`. At first sign-in it is `administrator` when the verified Clerk email equals `INITIAL_ADMIN_EMAIL` (first administrator only) or has a pending invitation created by an administrator (`/admin/administrators`). Clerk metadata and request fields are never read.
+- **No student ID for administrators.** Students without a valid ID get 403 at provisioning (`auth._provision`).
+- **Invitation use:** an invitation is marked used only in the transaction that creates the administrator row or changes an existing student's role; if that transaction fails the invitation stays pending. The foreign key `admin_invitations.accepted_user_id` is enforced on PostgreSQL, so provisioning is regression-tested there (`test_postgres.py::test_invited_address_is_provisioned_as_administrator_on_postgresql`).
+- **Last administrator:** deactivate and demote lock the active administrator rows before counting (`FOR UPDATE`) and return 409 if none would remain; tested for concurrent requests on PostgreSQL (`test_postgres.py`).
+- **Audit:** `admin_promoted`, `admin_demoted`, `admin_deactivated`, `admin_reactivated`, `admin_invited` and `admin_invite_revoked` lines on `app.audit`, with IDs only.
+- **Residual risks:** an invitation to a wrong address grants admin to whoever owns it until it is revoked or expires (14 days), so the pending list is shown in the Administrators page. The frontend's hidden logo gesture to `/admin/login` is a convenience only.
+
+### 20.6 Known limitations (not fixed, by design for the MVP)
+
+| Limitation | Effect | Required before |
+|---|---|---|
+| Rate-limit counters are in process memory (`core/rate_limit.py`) | With N workers or replicas the effective limits are N times higher; counters reset on restart | Running more than one API process |
+| E-mails are sent as in-process background tasks (`services/email.py`) | A restart or crash loses queued mail; failures are retried 3 times and logged | Relying on e-mail for anything time-critical |
+| No audit table for report and item decisions | Audit lines exist only in logs | A requirement to query the audit trail from the application |
+| Animated images keep one frame | Uploaded GIF-like WebP/APNG become still images | Never, unless animation is wanted |
+
+Implementation plan for the first two: a shared limiter backed by Redis (sliding-window keys with TTL, same `check()` interface), and an `email_outbox` table (recipient, subject, text, attempts, `next_attempt_at`) written in the same transaction as the business change and drained by a worker. Neither needs a schema change to the existing tables. `docker-compose.prod.yml` pins one worker and `app.preflight` warns when `WEB_CONCURRENCY` is above 1.
+

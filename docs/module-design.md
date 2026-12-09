@@ -4,7 +4,7 @@
 
 The Item Finder / Campus Lost-and-Found Retrieval System is a campus-oriented item recovery platform designed to support reporting, search, claim review, and item verification workflows. The proposed system architecture, database design, and API design already define the intended system boundary, user roles, data entities, and external service interactions. This document describes the logical module decomposition of the system and explains how the modules collaborate to support the operational lifecycle of item reports, item records, claims, and private communication.
 
-This document is a pre-implementation design specification. It describes the intended modular structure rather than a completed implementation. The module design remains consistent with the existing architecture documents and does not introduce unsupported technologies or features.
+This document describes the modular structure of the implemented MVP (`backend/app/{api,services,models,schemas,core}`). The module design remains consistent with the existing architecture documents and does not introduce unsupported technologies or features.
 
 ---
 
@@ -1088,4 +1088,4 @@ The Item Finder / Campus Lost-and-Found Retrieval System is organized into a set
 
 The module design preserves modularity and supports maintainability by separating concerns such as identity, reporting, item lifecycle, claim review, communication, and external integrations. It also supports data integrity, security, and operational clarity by emphasizing backend authorization, resource ownership checks, and transaction-aware workflow design.
 
-This document provides a practical framework for the subsequent design and implementation of FastAPI routers, service functions, database access logic, and frontend integration, while remaining explicitly pre-implementation and consistent with the established project architecture.
+This document provides a practical framework for the subsequent design and implementation of FastAPI routers, service functions, database access logic, and frontend integration, and matches the implemented project structure.

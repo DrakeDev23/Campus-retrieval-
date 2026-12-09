@@ -2,7 +2,7 @@
 
 ## 1. Introduction and Purpose
 
-The Item Finder / Campus Lost-and-Found Retrieval System uses a FastAPI backend to expose a RESTful API for the ReactJS frontend. This API design document describes the proposed API layer that supports the workflows defined in the system architecture and database design documents. It is a pre-implementation specification for an undergraduate capstone project and is intended to guide later implementation of routers, Pydantic schemas, authorization logic, and database interactions.
+The Item Finder / Campus Lost-and-Found Retrieval System uses a FastAPI backend to expose a RESTful API for the ReactJS frontend. This API design document describes the proposed API layer that supports the workflows defined in the system architecture and database design documents. It was written as a pre-implementation specification for an undergraduate capstone project. The MVP it describes is now implemented; see the Implementation Status section at the end of this document.
 
 The API is designed around the following core responsibilities:
 
@@ -27,7 +27,7 @@ The API remains consistent with the approved technology stack:
 - AWS S3 for object storage
 - Resend for email delivery
 
-The design does not claim that the API has already been implemented. It describes the proposed structure and should be treated as an implementation guide, not as existing application behavior.
+Every endpoint in section 6 is implemented in `backend/app/api/v1/endpoints/`. Where this document and the code differ, the Implementation Status section at the end lists the difference.
 
 ---
 
@@ -53,7 +53,7 @@ The FastAPI backend acts as the central authority for application logic. It vali
 
 ## 3. API Base URL and Versioning
 
-The proposed base path is:
+The base path is:
 
 - /api/v1
 
@@ -168,7 +168,7 @@ The API is organized into modular router groups under `/api/v1`:
 | `/api/v1/users/me` | GET | Return the current application profile | Student, Administrator |
 | `/api/v1/users/me` | PATCH | Update own `first_name` and `last_name` (the only editable fields; email, role, student ID and status are never accepted) | Student, Administrator |
 | `/api/v1/users/me` | DELETE | Delete own account: personal data is anonymised, pending claims/reports are closed, the Clerk identity is deleted (best effort). Refused (409) while a claim is approved and awaiting pickup; refused (403) for administrators | Student |
-| `/api/v1/users/{user_id}/status` | PATCH | Deactivate or reactivate an account (`{"is_active": bool}`); deactivation withdraws pending claims and cancels pending reports | Administrator |
+| `/api/v1/users/{user_id}/status` | PATCH | Deactivate or reactivate an account (`{"is_active": bool}`); deactivation withdraws pending claims and cancels pending reports. An administrator cannot change their own status (use `/admin/administrators`) | Administrator |
 | `/api/v1/users` | GET | Retrieve user directory (administrative view) | Administrator |
 | `/api/v1/users/{user_id}` | GET | Retrieve specific user profile | Administrator or self |
 
@@ -425,11 +425,7 @@ The following schemas illustrate representative examples. They are not implement
   "description": "Blue stainless steel water bottle found near the library entrance.",
   "location": "Library Entrance",
   "reported_date": "2026-11-05",
-  "category": "water bottle",
-  "item_metadata": {
-    "color": "blue",
-    "brand": "Hydro Flask"
-  }
+  "category": "bottles"
 }
 ```
 
@@ -442,11 +438,7 @@ The following schemas illustrate representative examples. They are not implement
   "description": "Black smartphone reported missing near the engineering building.",
   "location": "Engineering Building",
   "reported_date": "2026-11-05",
-  "category": "phone",
-  "item_metadata": {
-    "color": "black",
-    "model": "Model X"
-  }
+  "category": "phone"
 }
 ```
 
@@ -861,14 +853,15 @@ This separation supports maintainability and keeps the API consistent with the l
 
 The item listing and search workflows should support query parameters instead of creating a separate endpoint for every filter combination.
 
-### 13.1 Proposed Search and Filtering Parameters
+### 13.1 Search and Filtering Parameters
 
 | Parameter | Type | Purpose |
 |---|---|---|
-| keyword | string | Free-text item description or title search |
+| keyword | string | Free text: matches title, description, location (so room numbers work) and category. Students never match the free text of sensitive items |
 | category | string | Filter by item category |
 | status | string | Filter by item status |
-| location | string | Filter by location |
+| location | string | Substring filter on the found location. Students never match sensitive items |
+| found_from, found_to | date (YYYY-MM-DD) | Inclusive range on `found_date`. `found_from` after `found_to` is a 422 |
 | page | integer | Page index |
 | page_size | integer | Number of records per page |
 | sort | string | Sorting direction or field |
@@ -925,9 +918,35 @@ This API design specification provides the proposed REST interface for the Item 
 
 The design preserves the separation of concerns across routers, schemas, services, and data access, while emphasizing backend enforcement of authentication, authorization, and resource ownership. It also clarifies how Clerk, AWS S3, and Resend integrate into the API workflow without introducing unsupported features or technologies.
 
-The document remains a pre-implementation architecture specification and should be used as the foundation for later FastAPI router design, Pydantic schema definition, and service-layer implementation.
+The MVP described here is implemented. Descriptions of colour, brand or model belong in the free-text `description` field; the earlier `item_metadata` examples were removed because no schema, column or form ever used them.
 
 
-## 12. Implementation Status and Deferred Scope
+## 17. Implementation Status and Deferred Scope
 
 All endpoints in section 6 are implemented. Not implemented, by decision (Phase 2 or post-MVP): editable phone number, faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption (`POST /claims/redeem`), PIN handover verification, in-app notification inbox. No endpoint, field or role for these exists, and tests assert that.
+
+### 17.1 Behaviour that goes beyond the sections above
+
+- **Privacy shield (student responses).** For items whose category is an ID, wallet or document type (`items.is_sensitive`), students get no photos, and 9 to 10 digit numbers in the title, description and location are replaced with `[hidden]`. The same masking applies to the item inside claim responses (`POST /claims`, `GET /claims/{id}`, `GET /users/me/claims`), to `item_title` in `GET /claims/{id}/qr`, and to e-mail bodies. For every item, e-mail addresses and phone-number-like digit groups are masked in student responses. Administrators see the stored text. The rules live in `backend/app/services/privacy.py`.
+- **Search.** Sensitive items are excluded from student matches on `keyword` text, `location` and `sort=title` (sensitive items sort by category), so masked digits cannot be recovered through filters, counts or ordering.
+- **Lock timeout.** Claim review, new claims, withdrawals and item status changes wait at most `LOCK_TIMEOUT_SECONDS` (default 10) for the item row lock. After that the request fails with 409 "Another administrator is working on this item right now. Refresh the page and try again." and changes nothing.
+- **Uploads.** Photos are decoded and re-encoded server-side. Metadata (including GPS position) is removed, EXIF rotation is applied, and animated images keep only their first frame. Images over `MAX_IMAGE_PIXELS` (40 million) get 413 and undecodable files get 415. Request bodies are capped while streaming, so chunked uploads without `Content-Length` also get 413.
+- **Audit log.** Report decisions, claim decisions, item creation, item edits and item status changes each write one `app.audit` log line (actor, resource ID, decision or status values, never notes or item text). Claims additionally keep `claim_status_history`.
+- **Release of uncollected items.** `PATCH /items/{id}/status` with `active` on a claimed item revokes the approval (claim becomes `rejected`, claimant is e-mailed).
+- **Limits.** Per-user caps on pending claims (10), pending reports (20) and photos per parent (8); per-user and per-address rate limits (429 with `Retry-After`).
+
+### 17.3 Administrator management (`/api/v1/admin/administrators`, administrators only)
+
+| Method and path | Purpose |
+|---|---|
+| `GET /admin/administrators` | `{ administrators: [{id, email, first_name, last_name, is_active, created_at}], invitations: [{id, email, first_name, last_name, created_at, expires_at}] }` |
+| `POST /admin/administrators` body `{first_name, last_name, email}` | Existing account with that email: promoted (200, `outcome: "promoted"`). Otherwise a Clerk invitation is created and an `admin_invitations` row recorded (201, `outcome: "invited"`, `email_sent`). 409 if already an administrator or already invited; 503 if Clerk refuses |
+| `PATCH /admin/administrators/{user_id}` body `{action: "deactivate" \| "reactivate" \| "demote"}` | 409 if the change would leave no active administrator (also when it targets the caller); 404 if the user is not an administrator |
+| `DELETE /admin/administrators/invitations/{invitation_id}` | Revoke a pending invitation (also revoked in Clerk, best effort) |
+
+Provisioning rule (`GET /auth/me` on first sight of a Clerk user): administrator if the verified email equals `INITIAL_ADMIN_EMAIL` or has a pending, unexpired invitation; otherwise student, and a student without a valid student ID (Clerk username `s` plus 6 to 10 digits) gets 403 and no account. An existing active student whose verified address later gets a pending invitation is promoted at their next authenticated request, and the invitation is marked used in the same transaction as the role change (never before the role is granted). Invitation and address are compared trimmed and lower-cased on both sides. The role is never read from Clerk. Every promote, demote, deactivate and reactivate writes an `app.audit` line.
+
+### 17.2 Deferred from the MVP (see `product-manager-specification.md`)
+
+Message attachments, read receipts, unread-message badges and system-event messages in the claim thread (DEV-107). Separate building, floor and room fields or pickers (DEV-103): the building list filters `location`, and rooms are found through the keyword search. The six items in the list above (faculty role, department routing, proxy pickup, QR redemption, PIN verification, notification inbox) are Phase 2 as before.
+

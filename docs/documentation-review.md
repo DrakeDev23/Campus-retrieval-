@@ -1,5 +1,7 @@
 # Technical Documentation Audit & Remediation Report — Campus Lost-and-Found Retrieval System
 
+> **Historical record (2026-11-05).** This report rated the *design documents* before implementation started. Its "READY FOR IMPLEMENTATION" verdict is not a statement about the code. The later implementation audit found privacy defects and a broken `alembic check`; their fixes and the current documentation status are in `docs/README.md` §3 and `security-design.md` §20.
+
 **Document Version:** 2.0 (Post-Remediation)  
 **Audit & Remediation Date:** 2026-11-05  
 **Review Role:** Senior Software Architect, Backend Engineer, Database Designer, Application Security Reviewer  

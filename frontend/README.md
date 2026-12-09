@@ -166,8 +166,14 @@ docker run -p 8080:8080 -e API_UPSTREAM=http://api:8000 campus-web
 - `API_UPSTREAM`: where nginx proxies `/api/`. The browser calls the API on the same origin, so
   no CORS preflight is needed, but `BACKEND_CORS_ORIGINS` must still list the site origin
   because it is also the allow-list for the Clerk token's `azp` claim.
-- `CONTENT_SECURITY_POLICY`: optional header value. It is empty by default because it depends
-  on your Clerk Frontend API host and S3 bucket host; set it once those are known.
+- `CONTENT_SECURITY_POLICY`: enforced header value, empty by default because the right policy
+  depends on your Clerk Frontend API host (a custom domain such as `clerk.example.edu` in
+  production) and S3 bucket host.
+- `CONTENT_SECURITY_POLICY_REPORT_ONLY`: the image ships a default policy in **report-only**
+  mode. Browsers log violations in the console and block nothing. It has not been checked
+  against a live Clerk instance. To enforce: open the deployed site with the console open, add
+  your Clerk and S3 hosts to the policy until no violations remain, then set the result as
+  `CONTENT_SECURITY_POLICY`. Until then the site has no enforced CSP.
 - nginx sets `X-Forwarded-For` to the connecting address. If a load balancer sits in front,
   configure `set_real_ip_from` for it.
 - `/healthz` is the container health check. `index.html` is served `no-cache`; `/assets/*` is

@@ -20,6 +20,7 @@ The table below outlines each document, its role, and the target audience (Devel
 | [**`module-design.md`**](./module-design.md) | **Modular Decomposition & Domain Boundaries**<br/>Component-level separation of authentication, reporting, item catalog, claim verification, and notifications. | Full-Stack Engineers |
 | [**`security-design.md`**](./security-design.md) | **Security, RBAC, and Compliance Controls**<br/>Clerk JWT validation, RBAC matrices, magic-byte photo validation, and internal staff note isolation. | Security Reviewers, Backend, QA |
 | [**`implementation-plan.md`**](./implementation-plan.md) | **16-Phase Technical Delivery Roadmap**<br/>Dependency-driven engineering roadmap ordering persistence, storage foundation, reporting, and claims. | Engineering Leads, Devs |
+| [**`archive/frontend-history/`**](./archive/frontend-history/README.md) | **Archived prototype notes** (not current). | Nobody; history only |
 | [**`documentation-review.md`**](./documentation-review.md) | **Technical Documentation Audit & Remediation Log**<br/>Formal audit log resolving historical architecture ambiguities and alignment decisions. | Engineering Leads, Auditors |
 
 ---
@@ -29,9 +30,18 @@ The table below outlines each document, its role, and the target audience (Devel
 If you are an incoming AI agent or software engineer tasked with building or improving features:
 
 1. **Understand User Needs:** Read [`product-manager-specification.md`](./product-manager-specification.md) first to understand how students, teachers, and security officers interact with the platform.
-2. **Review Backend Contracts:** Refer to [`api-design.md`](./api-design.md) for data contracts before modifying services in `frontend/src/services/`.
+2. **Review Backend Contracts:** Refer to [`api-design.md`](./api-design.md) for data contracts before modifying services in `frontend/src/api/services/`.
 3. **Inspect Database Entities:** Check [`database-design.md`](./database-design.md) for foreign keys, constraints, and claim stage definitions.
 4. **Current Frontend Status:** The frontend single-page application is located in `frontend/` (built with React 18, Vite, TanStack Query, and Tailwind CSS).
+
+---
+
+## 3. Documentation status
+
+- **Authoritative for the MVP contract:** `api-design.md` (including §17), `database-design.md`, `security-design.md` (including §20). Where `product-manager-specification.md` and these differ, these win; PM spec §11 lists the differences task by task.
+- **Describes the original design intent:** `system-architecture.md`, `module-design.md`, `implementation-plan.md`. They are consistent with the code at module level but were not re-verified line by line.
+- **Historical:** `documentation-review.md` (design review before implementation) and `archive/frontend-history/`.
+- **Phase 2 (not built, not specified in the API or database design):** faculty role, department routing, proxy pickup, QR redemption and PIN verification, notification inbox, message attachments, read receipts and unread badges, separate floor/room fields.
 
 ---
 

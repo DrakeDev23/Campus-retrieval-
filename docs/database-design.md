@@ -4,7 +4,7 @@
 
 The Item Finder / Campus Lost-and-Found Retrieval System uses PostgreSQL as the primary relational data store for structured operational records. The database design described in this document follows the architectural constraints defined in the existing system architecture documentation and supports the campus item reporting, search, claim, and verification workflows described there.
 
-This document presents a pre-implementation database specification for an undergraduate capstone project. The database has not yet been designed in final form, and the schema described here is a proposed relational model intended to guide subsequent implementation work. The design remains intentionally normalized and conservative, avoiding unnecessary complexity while maintaining sufficient detail to support integrity, authorization, and auditing requirements.
+This document specifies the database for an undergraduate capstone project. The schema is implemented in `backend/app/models/` and Alembic migrations `0001` and `0002`. Section 5 lists every column of the implemented schema, including the columns that were added after the first design. The design remains intentionally normalized and conservative, avoiding unnecessary complexity while maintaining sufficient detail to support integrity, authorization, and auditing requirements.
 
 The database supports the following core functions:
 
@@ -96,7 +96,7 @@ The following entities are considered essential to the architecture and are ther
 
 ## 5. Table and Attribute Specifications
 
-All tables use lowercase snake_case naming, consistent with PostgreSQL conventions and SQLAlchemy ORM expectations. The following specifications describe the proposed baseline schema and should be treated as design guidance rather than final implementation requirements.
+All tables use lowercase snake_case naming, consistent with PostgreSQL conventions and SQLAlchemy ORM expectations. The following specifications describe the implemented schema.
 
 ### 5.1 users
 
@@ -104,7 +104,10 @@ All tables use lowercase snake_case naming, consistent with PostgreSQL conventio
 |---|---|---|---|
 | id | UUID | PRIMARY KEY | Application user identifier (UUIDv4) |
 | clerk_user_id | VARCHAR(255) | NOT NULL, UNIQUE | External Clerk identity identifier |
-| email | VARCHAR(320) | NOT NULL, UNIQUE | User email address |
+| email | VARCHAR(320) | NOT NULL, UNIQUE | User email address (verified primary address from Clerk, lower case) |
+| first_name | VARCHAR(255) | NULL | Copied from Clerk at first sign-in; editable through `PATCH /users/me` |
+| last_name | VARCHAR(255) | NULL | As above |
+| student_id | VARCHAR(32) | NULL, UNIQUE | Digits of a Clerk username of the form `s<6-10 digits>`; never editable by the user; visible to administrators only |
 | role | VARCHAR(32) | NOT NULL | Allowed values: `student`, `administrator`. Initial admin accounts are assigned via backend bootstrap / database seeding (`INITIAL_ADMIN_EMAIL`), never from client metadata |
 | is_active | BOOLEAN | NOT NULL, DEFAULT true | Account active flag |
 | created_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Audit timestamp |
@@ -138,6 +141,7 @@ Relationships:
 | resolved_at | TIMESTAMP WITH TIME ZONE | NULL | Final handover/archive timestamp |
 | resolved_by_user_id | UUID | NULL, FOREIGN KEY -> users(id) ON DELETE SET NULL | Administrator confirming handover/resolution |
 | deleted_at | TIMESTAMP WITH TIME ZONE | NULL | Soft-deletion timestamp |
+| is_sensitive | BOOLEAN | NOT NULL, DEFAULT false | Added by migration `0002`. True when `category` is an ID, wallet or document type; derived from `category` by `is_sensitive_category()` whenever the category is set. Drives the privacy shield (no photos and masked numbers for students) |
 
 Purpose: Stores canonical records for physical belongings recovered on campus. Items are created either through administrator approval of a found-item report, or directly by staff via `POST /api/v1/items`. Items represent claimable physical property.
 
@@ -155,6 +159,7 @@ Relationships:
 | item_id | UUID | NULL, FOREIGN KEY -> items(id) ON DELETE SET NULL | Backlink to canonical item (set when approved, or linked to existing duplicate) |
 | report_type | VARCHAR(32) | NOT NULL | Allowed values: `found`, `missing` |
 | report_status | VARCHAR(32) | NOT NULL | Allowed values: `pending_review`, `approved`, `rejected`, `cancelled` |
+| category | VARCHAR(100) | NULL | Optional category chosen by the reporter (lower case); the reviewing administrator may override it on approval |
 | title | VARCHAR(255) | NOT NULL | Report title |
 | description | TEXT | NOT NULL | Detailed user report description |
 | location | TEXT | NOT NULL | Location where item was found or lost |
@@ -241,6 +246,22 @@ Purpose: Stores metadata for photographs stored in AWS S3. Supports photo ingest
 Parentage Constraint:
 A photo must belong to exactly one parent entity at any time, enforced by a database CHECK constraint:
 `CHECK ((item_id IS NOT NULL AND report_id IS NULL) OR (item_id IS NULL AND report_id IS NOT NULL))`
+
+### 5.8 admin_invitations
+
+Added by migration `0003`. An address that becomes administrator when its owner first signs in.
+
+| Column | PostgreSQL Type | Key / Constraint | Notes |
+|---|---|---|---|
+| id | UUID | PRIMARY KEY | |
+| email | VARCHAR(320) | NOT NULL | Lower case. Matched against the verified Clerk email at provisioning |
+| first_name, last_name | VARCHAR(255) | NULL | Used when Clerk supplies no name |
+| clerk_invitation_id | VARCHAR(255) | NULL | Clerk's invitation, for revocation. Null when the address already existed in Clerk |
+| invited_by_user_id | UUID | NULL, FK users(id) ON DELETE SET NULL | |
+| created_at, expires_at | TIMESTAMPTZ | NOT NULL | Expiry is `ADMIN_INVITE_TTL_DAYS` after creation |
+| accepted_at, accepted_user_id | TIMESTAMPTZ, UUID | NULL, FK users(id) ON DELETE SET NULL | Set when used; one use only |
+
+Partial unique index `uq_admin_invitation_pending` on `email` where `accepted_at IS NULL` allows one pending invitation per address. Revoking deletes the row. Administrators have `users.student_id` NULL.
 
 ---
 
@@ -632,4 +653,4 @@ The proposed PostgreSQL database design for the Item Finder / Campus Lost-and-Fo
 
 The architecture consistently separates storage of relational records from storage of item image files, with AWS S3 handling media objects and PostgreSQL storing metadata and references. The design also treats claim and report status management separately from item lifecycle management, which prevents ambiguous operational states and supports a stronger audit trail.
 
-This document provides the database specification needed to guide the subsequent implementation of PostgreSQL tables, SQLAlchemy models, and migration planning. The design remains intentionally conservative and pre-implementation, and unresolved business rules are explicitly marked as such for later validation.
+This document provides the database specification needed to guide the subsequent implementation of PostgreSQL tables, SQLAlchemy models, and migration planning. The design is implemented as described. There is no table or column for free-form item attributes (colour, brand, model): they belong in `description`.

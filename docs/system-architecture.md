@@ -28,7 +28,7 @@ The Item Finder / Campus Lost-and-Found Retrieval System is a proposed web-based
 
 The system is designed as a layered client-server architecture in which the frontend interacts with a centralized backend through HTTP/REST APIs. The backend validates requests, enforces authorization, coordinates business logic, and persists records in PostgreSQL. Item photos are stored in AWS S3, and external services provide identity management and email delivery. This design separates concerns across the user interface, application logic, persistence layer, and external dependencies, which improves maintainability and supports future extension.
 
-This document presents the proposed architecture as a pre-implementation specification. It describes the intended design and clarifies the responsibilities of each component without claiming that the final implementation has already been completed.
+This document describes the architecture of the MVP, which is implemented in `backend/` (FastAPI) and `frontend/` (React). Phase 2 items are listed in `api-design.md` section 17.2.
 
 ---
 
@@ -556,4 +556,4 @@ These practices improve responsiveness while preserving the system’s maintaina
 
 The Item Finder / Campus Lost-and-Found Retrieval System is designed as a layered client-server application that separates user experience, backend business logic, database persistence, and external service integration. The architecture combines ReactJS, TanStack Query, FastAPI, SQLAlchemy, PostgreSQL, AWS S3, Clerk, and Resend to support the core workflow of item reporting, search, claim submission, verification, and communication.
 
-This specification describes the proposed architecture as a pre-implementation design document. It clarifies the responsibilities of the presentation, application, data, and external service layers while emphasizing the importance of authentication, authorization, validation, and secure data handling. The architecture provides a solid foundation for the later stages of system implementation, but specific schema definitions, endpoint contracts, and detailed operational policies remain to be finalized during development.
+This specification describes the implemented architecture. It clarifies the responsibilities of the presentation, application, data, and external service layers while emphasizing the importance of authentication, authorization, validation, and secure data handling. Schema definitions and endpoint contracts are final for the MVP (`database-design.md`, `api-design.md`). Operational policies (backups, log retention, purge schedules) are deployment tasks.
