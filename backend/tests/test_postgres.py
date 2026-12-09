@@ -6,6 +6,8 @@ database (all tables in it are dropped); skipped otherwise.
 """
 
 import os
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -87,6 +89,75 @@ def test_migration_matches_models(engine):
     assert diff == []
 
 
+def test_admin_invitation_table_and_pending_unique_index_exist(engine):
+    insp = inspect(engine)
+    assert "admin_invitations" in insp.get_table_names()
+    indexes = {i["name"]: i for i in insp.get_indexes("admin_invitations")}
+    assert indexes["uq_admin_invitation_pending"]["unique"]
+
+
+def _clerk_profile(email, student_id=None):
+    from app.services.clerk_users import ClerkProfile
+
+    return ClerkProfile(clerk_user_id=f"user_{uuid.uuid4().hex[:12]}", email=email, first_name=None, last_name=None, student_id=student_id)
+
+
+def test_invited_address_is_provisioned_as_administrator_on_postgresql(Session, monkeypatch):
+    """Regression: with foreign keys enforced, the invitation row must be updated only after the
+    new user row exists. SQLite (used by the unit tests) does not enforce foreign keys, which hid it."""
+    from datetime import timedelta
+
+    from app.api.v1.endpoints import auth as auth_endpoint
+    from app.models.admin_invitation import AdminInvitation
+    from app.services import clerk_users
+    from app.services.common import utcnow
+
+    profile = _clerk_profile("new.admin@campus.edu")
+    monkeypatch.setattr(clerk_users, "fetch_clerk_profile", lambda clerk_user_id: profile)
+    with Session() as db:
+        db.add(AdminInvitation(email="new.admin@campus.edu", first_name="New", last_name="Admin", expires_at=utcnow() + timedelta(days=14)))
+        db.commit()
+    with Session() as db:
+        user = auth_endpoint.resolve_current_user(db, profile.clerk_user_id)
+        assert user.role == "administrator" and user.student_id is None
+    with Session() as db:
+        invitation = db.scalar(select(AdminInvitation))
+        stored = db.scalar(select(User).where(User.email == "new.admin@campus.edu"))
+        assert invitation.accepted_at is not None and invitation.accepted_user_id == stored.id
+        assert stored.first_name == "New"
+
+
+def test_two_administrators_cannot_deactivate_each_other_at_the_same_time(Session, world):
+    """The last-administrator rule holds under concurrency: the active administrators are locked
+    before they are counted, so exactly one of the two simultaneous requests succeeds."""
+    from app.schemas.administrators import AdministratorAction
+    from app.services import administrators
+
+    a1, a2 = world["admins"]
+    for _round in range(5):
+        start, results = threading.Barrier(2), []
+
+        def attempt(actor, target):
+            with Session() as db:
+                start.wait()
+                try:
+                    administrators.act(db, actor, target.id, AdministratorAction(action="deactivate"))
+                    results.append(200)
+                except HTTPException as exc:
+                    results.append(exc.status_code)
+
+        threads = [threading.Thread(target=attempt, args=(a1, a2)), threading.Thread(target=attempt, args=(a2, a1))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+        assert sorted(results) == [200, 409]
+        with Session() as db:
+            assert db.scalar(select(text("count(*)")).select_from(User).where(User.role == "administrator", User.is_active.is_(True))) == 1
+            db.execute(text("UPDATE users SET is_active = true"))
+            db.commit()
+
+
 def test_migration_creates_named_constraints_and_indexes(engine):
     insp = inspect(engine)
     assert {c["name"] for c in insp.get_check_constraints("item_photos")} >= {"chk_photo_single_parent", "chk_photo_file_size", "chk_photo_mime_type"}
@@ -95,6 +166,34 @@ def test_migration_creates_named_constraints_and_indexes(engine):
         assert indexes[name]["unique"], name
     for table in ("users", "items", "item_reports", "claims"):
         assert "deleted_at" in {c["name"] for c in insp.get_columns(table)}
+
+
+def _alembic_cli(*args):
+    """Run the real Alembic CLI in a fresh interpreter, so nothing imported by other tests can
+    hide a missing model import in alembic/env.py."""
+    env = {**os.environ, "DATABASE_URL": URL, "PYTHONDONTWRITEBYTECODE": "1"}
+    return subprocess.run(
+        [sys.executable, "-m", "alembic", *args], cwd=BACKEND_DIR, env=env, capture_output=True, text=True, timeout=120
+    )
+
+
+def test_alembic_check_cli_passes_from_a_fresh_process(engine):
+    """The command documented in the README. Before the fix it reported every table as removed."""
+    result = _alembic_cli("check")
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output[:2000]
+    assert "No new upgrade operations detected" in output
+    assert "remove_table" not in output and "Detected removed table" not in output
+
+
+def test_running_migrations_does_not_disable_application_loggers(engine):
+    """alembic/env.py used to call fileConfig() with its default, which silences every logger that
+    already exists. Tests that ran after the PostgreSQL tests then lost app.audit and app.core.errors."""
+    import logging
+
+    loggers = [logging.getLogger(name) for name in ("app.audit", "app.core.errors", "app.access")]
+    command.upgrade(_alembic_config(), "head")  # runs env.py, including its logging setup
+    assert [lg.disabled for lg in loggers] == [False, False, False]
 
 
 def test_downgrade_and_upgrade_again(engine):
@@ -193,6 +292,29 @@ def test_second_approval_waits_for_lock_then_gets_409(Session, world):
     _assert_single_winner(Session, world["item"].id)
 
 
+def test_lock_timeout_gives_409_asking_the_admin_to_refresh(Session, world, monkeypatch):
+    """PM spec DEV-105: a review that cannot get the item lock in LOCK_TIMEOUT_SECONDS fails fast
+    with a clear 409 instead of hanging, and changes nothing."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "LOCK_TIMEOUT_SECONDS", 1.0)
+    admin = world["admins"][0]
+    claim = world["claims"][0]
+    holder = Session()
+    holder.scalar(select(Item).where(Item.id == world["item"].id).with_for_update())
+    started = time.monotonic()
+    with Session() as db:
+        with pytest.raises(HTTPException) as caught:
+            claim_service.review(db, admin, claim.id, ClaimReview(decision="approved"))
+    holder.rollback()
+    holder.close()
+    assert caught.value.status_code == 409 and "Refresh" in caught.value.detail
+    assert time.monotonic() - started < 8
+    with Session() as db:
+        assert db.get(Item, world["item"].id).item_status == "active"
+        assert db.get(Claim, claim.id).claim_status == "pending_review"
+
+
 def test_simultaneous_approvals_of_different_claims_have_one_winner(Session, world):
     admin1, admin2 = world["admins"]
     for _round in range(5):
@@ -252,4 +374,4 @@ def test_upgrade_waits_for_the_migration_lock(engine):
     output = proc.communicate(timeout=120)[0]
     assert proc.returncode == 0, output
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"

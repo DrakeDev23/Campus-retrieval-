@@ -1,0 +1,165 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CurrentUserProvider } from '../../auth/CurrentUserProvider';
+import { IDENTITY_MODE, IdentityContext } from '../../auth/identityContext';
+import { ROUTES } from '../../routes/paths';
+import AdminLoginPage, { NO_ADMIN_ACCESS } from './AdminLoginPage';
+
+const h = vi.hoisted(() => ({ me: null, meError: null, signInCreate: null, signOutCalls: [], setSignedIn: null }));
+
+vi.mock('../../api/services/authService', () => ({
+  getCurrentUser: () => (h.meError ? Promise.reject(h.meError) : Promise.resolve(h.me)),
+}));
+// The package exposes only the type guard here, not the error class, so a marker property stands in for it.
+vi.mock('@clerk/clerk-react/errors', () => ({ isClerkAPIResponseError: (e) => Boolean(e?.clerkError) }));
+vi.mock('@clerk/clerk-react', () => ({
+  useSignIn: () => ({
+    isLoaded: true,
+    signIn: { create: (args) => h.signInCreate(args) },
+    setActive: async () => h.setSignedIn(true),
+  }),
+}));
+
+function Harness({ signedInAtStart = false }) {
+  const [signedIn, setSignedIn] = useState(signedInAtStart);
+  useEffect(() => {
+    h.setSignedIn = setSignedIn;
+  }, []);
+  const identity = useMemo(
+    () => ({
+      mode: IDENTITY_MODE.CLERK,
+      isLoaded: true,
+      isSignedIn: signedIn,
+      signOut: async (options) => {
+        h.signOutCalls.push(options);
+        setSignedIn(false);
+      },
+    }),
+    [signedIn],
+  );
+  const client = useMemo(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }), []);
+  return (
+    <QueryClientProvider client={client}>
+      <IdentityContext.Provider value={identity}>
+        <MemoryRouter initialEntries={[ROUTES.adminLogin]}>
+          <CurrentUserProvider>
+            <Routes>
+              <Route path={ROUTES.adminLogin} element={<AdminLoginPage />} />
+              <Route path={ROUTES.adminHome} element={<p>admin home</p>} />
+              <Route path={ROUTES.studentHome} element={<p>student home</p>} />
+              <Route path={ROUTES.home} element={<p>landing</p>} />
+            </Routes>
+          </CurrentUserProvider>
+        </MemoryRouter>
+      </IdentityContext.Provider>
+    </QueryClientProvider>
+  );
+}
+
+async function signIn(email = 'person@campus.edu') {
+  await userEvent.type(screen.getByLabelText(/email address/i), email);
+  await userEvent.type(screen.getByLabelText(/^password$/i), 'correct horse');
+  await userEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+}
+
+describe('AdminLoginPage', () => {
+  beforeEach(() => {
+    h.me = null;
+    h.meError = null;
+    h.signOutCalls = [];
+    h.signInCreate = vi.fn(async () => ({ status: 'complete', createdSessionId: 'sess_1' }));
+  });
+
+  it('has email and password only: no register tab, student ID field or create-account link', () => {
+    render(<Harness />);
+    expect(screen.getByRole('heading', { name: /administrator sign in/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+    expect(screen.queryByText(/student id/i)).toBeNull();
+    expect(screen.queryByText(/register|create (an )?account/i)).toBeNull();
+    expect(screen.getByRole('link', { name: /back to landing page/i })).toBeInTheDocument();
+  });
+
+  it('sends an administrator to the admin home', async () => {
+    h.me = { id: '1', role: 'administrator', is_active: true };
+    render(<Harness />);
+    await signIn('desk@campus.edu');
+    expect(await screen.findByText('admin home')).toBeInTheDocument();
+    expect(h.signInCreate).toHaveBeenCalledWith({ identifier: 'desk@campus.edu', password: 'correct horse' });
+    expect(h.signOutCalls).toHaveLength(0);
+  });
+
+  it('signs a student out at once, stays on the page and shows a generic error', async () => {
+    h.me = { id: '2', role: 'student', is_active: true };
+    render(<Harness />);
+    await signIn('student@campus.edu');
+    expect(await screen.findByText(NO_ADMIN_ACCESS)).toBeInTheDocument();
+    await waitFor(() => expect(h.signOutCalls).toEqual([{ redirectUrl: ROUTES.adminLogin }]));
+    expect(screen.queryByText('student home')).toBeNull();
+    expect(screen.queryByText('admin home')).toBeNull();
+    expect(screen.getByRole('heading', { name: /administrator sign in/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument(); // the form is back for another try
+  });
+
+  it('treats a deactivated account (403 from the backend) like any non-administrator', async () => {
+    h.meError = Object.assign(new Error('deactivated'), { status: 403 });
+    render(<Harness />);
+    await signIn();
+    expect(await screen.findByText(NO_ADMIN_ACCESS)).toBeInTheDocument();
+    await waitFor(() => expect(h.signOutCalls).toHaveLength(1));
+  });
+
+  it('gives the same message for any Clerk rejection, so it cannot reveal which emails exist', async () => {
+    h.signInCreate = vi.fn(async () => {
+      throw Object.assign(new Error('x'), {
+        clerkError: true,
+        errors: [{ code: 'form_identifier_not_found', message: "Couldn't find your account.", longMessage: "Couldn't find your account.", meta: { paramName: 'identifier' } }],
+      });
+    });
+    render(<Harness />);
+    await signIn('nobody@campus.edu');
+    expect(await screen.findByText('The email or password is incorrect.')).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't find/i)).toBeNull();
+  });
+
+  it('shows the extra-step notice instead of a role check when Clerk needs a second factor', async () => {
+    h.signInCreate = vi.fn(async () => ({ status: 'needs_second_factor' }));
+    render(<Harness />);
+    await signIn();
+    expect(await screen.findByText(/two-step verification/i)).toBeInTheDocument();
+    expect(h.signOutCalls).toHaveLength(0);
+  });
+
+  it('redirects an already signed-in administrator straight to the admin home', async () => {
+    h.me = { id: '1', role: 'administrator', is_active: true };
+    render(<Harness signedInAtStart />);
+    expect(await screen.findByText('admin home')).toBeInTheDocument();
+  });
+
+  it('tells an already signed-in student they have no administrator access, without signing them out', async () => {
+    h.me = { id: '2', role: 'student', is_active: true };
+    render(<Harness signedInAtStart />);
+    expect(await screen.findByText(NO_ADMIN_ACCESS)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/email address/i)).toBeNull();
+    expect(screen.getByRole('link', { name: /go to your dashboard/i })).toHaveAttribute('href', ROUTES.studentHome);
+    expect(h.signOutCalls).toHaveLength(0);
+  });
+
+  it('shows the real problem, not "no administrator access", when the backend fails for another reason', async () => {
+    h.meError = Object.assign(new Error('This email or student ID is already linked to another account.'), { status: 409 });
+    render(<Harness signedInAtStart />);
+    expect(await screen.findByText(/already linked to another account/)).toBeInTheDocument();
+    expect(screen.queryByText(NO_ADMIN_ACCESS)).toBeNull();
+    expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument();
+  });
+
+  it('keeps the no-access message for a signed-in account the backend rejects with 403', async () => {
+    h.meError = Object.assign(new Error('A valid student ID is required.'), { status: 403 });
+    render(<Harness signedInAtStart />);
+    expect(await screen.findByText(NO_ADMIN_ACCESS)).toBeInTheDocument();
+  });
+});
