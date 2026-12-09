@@ -5,7 +5,7 @@ import { ROLE, ROLE_LABEL } from '../../constants/enums';
 import { displayName } from '../../features/home/displayName';
 import { NAVIGATION } from '../../routes/navigation';
 import { ROUTES } from '../../routes/paths';
-import { ArrowRight, LogOut, Menu, Search, X } from './icons';
+import { LogOut, Menu, Search, X } from './icons';
 
 const ACCENT = {
   [ROLE.STUDENT]: { solid: 'bg-blue-600', hover: 'hover:bg-blue-700', text: 'text-blue-600', portal: 'Student Portal' },
@@ -145,6 +145,13 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-slate-900 truncate leading-tight">{name}</p>
                   <p className="text-[11px] text-slate-500 truncate" title={user.email}>{user.email}</p>
+                  <span
+                    className={`mt-1.5 inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                      role === ROLE.ADMINISTRATOR ? 'text-amber-800 bg-amber-50/90 border-amber-200' : 'text-blue-800 bg-blue-50/90 border-blue-200'
+                    }`}
+                  >
+                    {ROLE_LABEL[role]}
+                  </span>
                 </div>
               </div>
               <button
@@ -156,19 +163,6 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
               >
                 <LogOut className="w-4 h-4" />
               </button>
-            </div>
-            <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-              <span
-                className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                  role === ROLE.ADMINISTRATOR ? 'text-amber-800 bg-amber-50/90 border-amber-200' : 'text-blue-800 bg-blue-50/90 border-blue-200'
-                }`}
-              >
-                {ROLE_LABEL[role]}
-              </span>
-              <Link to={ROUTES.home} className={`text-[10px] font-semibold text-slate-500 hover:text-blue-700 flex items-center gap-0.5 transition rounded ${focusRing}`}>
-                <span>Landing Page</span>
-                <ArrowRight className="w-3 h-3" />
-              </Link>
             </div>
           </div>
         </div>
