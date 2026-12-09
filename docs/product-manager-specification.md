@@ -420,11 +420,11 @@ To prevent implementation drift between the frontend SPA (`frontend/src/`) and t
 
 Developers and AI agents should note an important distinction between the current frontend prototype and the remediated backend architecture (`docs/documentation-review.md`, `AUD-CRIT-005`):
 
-1. **Current Frontend Prototype:** `AdminVerifyPassPage.jsx` and `adminService.js` simulate client-side QR pass code and PIN verification (`verifyPass` and `confirmHandover`), including a local `localStorage` 5-attempt lockout.
+1. **Current Frontend:** `AdminVerifyPassPage.jsx` was not built, and nothing in the frontend simulates QR pass code or PIN verification. PIN handover verification is planned and not implemented. Handover uses `HandoverQueue.jsx`.
 2. **Authoritative Backend MVP Rule:** In `api-design.md`, automated QR redemption (`POST /api/v1/claims/redeem`) is **deferred from the initial MVP**. In MVP production:
    * `GET /api/v1/claims/{claim_id}/qr` generates an **informational pickup reference card** for the student/faculty member.
    * Physical handover confirmation is executed by the security officer in the Admin Portal, which updates the item status via `PATCH /api/v1/items/{item_id}/status` (`resolved`) and records the release receipt.
-3. **Security Requirement:** As noted in `src/models/index.js` and `src/services/claimsService.js` (`TODO(backend)`), once connected to FastAPI, **never validate `passCode` or `PIN` client-side**. All validation, Argon2/bcrypt hashing, and rate-limiting (5 attempts / 30s lockout) must execute strictly on the backend.
+3. **PIN handover verification** is planned and not implemented. Handover is currently done by an administrator with `PATCH /api/v1/items/{item_id}/status` set to `resolved`. When PIN verification is built, never validate a `passCode` or `PIN` client-side: validation, hashing and the 5-attempt / 30-second lockout belong on the backend.
 
 ---
 

@@ -151,7 +151,7 @@ The system defines two primary roles:
 | Send private claim message (`/claims/{id}/messages`) | Yes (claimant only) | Yes (authorized staff) |
 | View claim status history (`/claims/{id}/status-history`) | Yes (redacted, no staff notes) | Yes (full audit notes) |
 | Generate QR reference for approved claim | Yes (own claim only) | Yes |
-| Automated QR Redemption (`/claims/redeem`) | **Deferred from MVP** | **Deferred from MVP** |
+| Automated QR Redemption (`/claims/redeem`) | **Planned (not implemented)** | **Planned (not implemented)** |
 | Receive email notifications via Resend | Yes | Yes |
 
 ---
@@ -244,6 +244,19 @@ The API is organized into modular router groups under `/api/v1`:
 The notification feature is implemented as a backend service integration rather than a public user-facing API. Resend is called by the backend after relevant events occur. No direct frontend endpoint is required for Resend communication.
 
 In the MVP, notifications are delivered by email via Resend only. An in-app notification inbox is a post-MVP enhancement; the MVP defines no notification endpoints.
+
+### 6.10 Service Health and Root
+
+These routes need no authentication. The ones under `/api/v1` pass the per-address rate limit; `/` and `/health` do not.
+
+| Endpoint | Method | Purpose | Roles |
+|---|---|---|---|
+| `/` | GET | Welcome message with the API docs path (`null` when `/docs` is disabled in staging and production) and the health path | Public |
+| `/health` | GET | Liveness for proxies and container checks, outside the `/api/v1` prefix. Returns `{status: "healthy", service}` | Public |
+| `/api/v1/health` | GET | Liveness. Returns `{status: "healthy", version, environment, timestamp}` | Public |
+| `/api/v1/health/ready` | GET | Readiness. 200 `{status: "ready"}` when the database answers within `READINESS_TIMEOUT_SECONDS`, otherwise 503 `{status: "unavailable"}` | Public |
+
+Swagger UI, ReDoc and `openapi.json` are served under `/api/v1/` only when `ENVIRONMENT` is not `staging` or `production`.
 
 ---
 
@@ -950,3 +963,26 @@ Provisioning rule (`GET /auth/me` on first sight of a Clerk user): administrator
 
 Message attachments, read receipts, unread-message badges and system-event messages in the claim thread (DEV-107). Separate building, floor and room fields or pickers (DEV-103): the building list filters `location`, and rooms are found through the keyword search. The six items in the list above (faculty role, department routing, proxy pickup, QR redemption, PIN verification, notification inbox) are Phase 2 as before.
 
+---
+
+## 18. Planned Endpoints (not implemented)
+
+Nothing in this section exists in the router. Calling any of it returns 404. These entries record scope decisions only.
+
+### 18.1 `POST /api/v1/claims/redeem` (automated QR redemption)
+
+**Status: Planned (not implemented)**
+
+Would let a security officer scan the pickup QR and redeem it automatically. What exists instead: `GET /api/v1/claims/{claim_id}/qr` returns an informational pickup card, and staff confirm the handover in the admin portal with `PATCH /api/v1/items/{item_id}/status` set to `resolved` (see 17.1).
+
+### 18.2 PIN handover verification
+
+**Status: Planned (not implemented). No path defined yet.**
+
+Would check a counter PIN at pickup: hashed PIN, 5 failed attempts, then a 30-second lockout, all enforced on the backend. What exists instead: no PIN is issued or checked anywhere. Handover is confirmed by staff through `PATCH /api/v1/items/{item_id}/status` set to `resolved`, which also moves the approved claim to `closed`.
+
+### 18.3 In-app notification inbox
+
+**Status: Planned (not implemented). No path defined yet.**
+
+Would list notifications inside the application. What exists instead: e-mail notifications through Resend only, sent by the backend after report, claim and message events. No notification table or endpoint exists.

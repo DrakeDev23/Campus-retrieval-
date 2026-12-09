@@ -207,7 +207,7 @@ Role checks alone are insufficient. Resource-level authorization must validate w
 | Upload item photo (`POST /items/{id}/photos`) | No | Yes |
 | Upload report photo (`POST /reports/{id}/photos`) | Yes (own report only) | Yes |
 | Generate QR reference for verified claim | Yes (own claim only) | Yes |
-| Automated QR Redemption (`/claims/redeem`) | **Deferred from MVP** | **Deferred from MVP** |
+| Automated QR Redemption (`/claims/redeem`) | **Planned (not implemented)** | **Planned (not implemented)** |
 
 ### 6.4 Security Requirements for Specific Features
 

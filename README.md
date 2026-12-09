@@ -33,7 +33,7 @@ Students can use the system to:
 - Submit claims when they believe an item belongs to them.
 - Communicate privately with administrators during claim verification.
 - Track their submitted reports and ownership claims.
-- Receive notifications about relevant updates.
+- Receive e-mail notifications about relevant updates.
 
 ### Campus Administrators
 
@@ -142,6 +142,19 @@ docker compose exec db psql -U postgres -d campus_retrieval -c \
 Without Docker, run the same `UPDATE` with `psql "$DATABASE_URL"`. The person must have signed in at
 least once so that the row exists. The role is read from the database on every request, so no restart is
 needed; sign out and in once to clear the 5-minute browser cache of the profile.
+
+## Known limitations and future work
+
+Not built yet. Each item is planned, not available:
+
+- Faculty role and workflows
+- Classroom sweep intake
+- Department routing
+- Proxy pickup
+- Automated QR redemption (`POST /claims/redeem`). The QR pickup card is informational only.
+- PIN handover verification (hashed PIN, 5 attempts, then a 30-second lockout). Staff confirm handover in the admin portal.
+- In-app notification inbox. Notifications are sent by e-mail only.
+- Editable phone number
 
 ## Project Scope
 
