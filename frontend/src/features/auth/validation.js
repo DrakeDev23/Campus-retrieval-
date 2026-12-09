@@ -28,6 +28,18 @@ export function validateIdentifier(value) {
 export const validateRequired = (value, message) => (value.trim() ? '' : message);
 export const validatePassword = (value) => (value ? '' : 'Enter your password.');
 
+// Clerk is configured to require at least 15 characters and rejects passwords found in a data breach
+// (the breach check can only be done by Clerk, so that error is mapped in clerkErrors.js).
+export const PASSWORD_MIN_LENGTH = 15;
+export const PASSWORD_HINT = `At least ${PASSWORD_MIN_LENGTH} characters. Passwords found in a data breach are not accepted.`;
+
+/** For choosing a new password (register, invitation, reset). Sign-in only checks that something was typed. */
+export function validateNewPassword(value) {
+  if (!value) return 'Create a password.';
+  if (value.length < PASSWORD_MIN_LENGTH) return `Use at least ${PASSWORD_MIN_LENGTH} characters (you have ${value.length}).`;
+  return '';
+}
+
 export function validateConfirmPassword(password, confirm) {
   if (!confirm) return 'Confirm your password.';
   return password === confirm ? '' : 'Passwords do not match.';

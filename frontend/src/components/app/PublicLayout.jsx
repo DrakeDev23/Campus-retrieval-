@@ -4,7 +4,7 @@ import Footer from '../landingPage/Footer';
 import ScrollToTop from '../layout/ScrollToTop';
 import { SESSION_STATUS, useCurrentUser } from '../../auth/CurrentUserProvider';
 import { ROUTES } from '../../routes/paths';
-import Brand from './Brand';
+import BrandLink from './BrandLink';
 
 const linkClass = ({ isActive }) =>
   [
@@ -21,9 +21,7 @@ export default function PublicLayout() {
       <ScrollToTop />
       <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-blue-100">
         <div className="max-w-[1100px] mx-auto px-8 h-20 flex items-center justify-between gap-4">
-          <Link to={ROUTES.home} className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-            <Brand size="lg" />
-          </Link>
+          <BrandLink to={ROUTES.home} size="lg" />
           <nav aria-label="Main" className="hidden md:flex items-center gap-1">
             <NavLink to={ROUTES.home} end className={linkClass}>
               Home

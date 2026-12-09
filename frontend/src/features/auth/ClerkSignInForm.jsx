@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { useSignIn } from '@clerk/clerk-react';
 import { ROUTES } from '../../routes/paths';
 import { AlertBox, SwitchLink } from './AuthLayout';
+import ForgotPasswordFlow from './ForgotPasswordFlow';
+import SignInCodeStep from './SignInCodeStep';
 import { readClerkErrors } from './clerkErrors';
 import { FormField, PasswordField, PrimaryButton } from './ui/FormField';
 import { ArrowRight, IdCard, Lock } from './ui/icons';
+import { useClerkPasswordSignIn } from './useClerkPasswordSignIn';
 import { STUDENT_ID_HINT, validateIdentifier, validatePassword } from './validation';
 
 const validators = {
@@ -12,16 +14,9 @@ const validators = {
   password: (v) => validatePassword(v.password),
 };
 
-const EXTRA_STEP_MESSAGE = {
-  needs_second_factor:
-    'This account has two-step verification turned on. This page does not support that step yet. Contact the campus lost-and-found office for help signing in.',
-  needs_new_password: 'Your password must be reset before you can sign in. Contact the campus lost-and-found office.',
-};
-const EXTRA_STEP_DEFAULT =
-  'Your account needs an extra verification step that this page does not support yet. Contact the campus lost-and-found office for help signing in.';
-
 export default function ClerkSignInForm() {
-  const { isLoaded, signIn, setActive } = useSignIn();
+  const { isLoaded, submit, pending, verifyCode, resend, cancel } = useClerkPasswordSignIn();
+  const [forgot, setForgot] = useState(false);
   const [values, setValues] = useState({ identifier: '', password: '' });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -57,12 +52,9 @@ export default function ClerkSignInForm() {
     try {
       const identifier = values.identifier.trim();
       const clerkIdentifier = identifier.includes('@') ? identifier : `s${identifier}`;
-      const attempt = await signIn.create({ identifier: clerkIdentifier, password: values.password });
-      if (attempt.status === 'complete') {
-        await setActive({ session: attempt.createdSessionId });
-        return; 
-      }
-      setNotice(EXTRA_STEP_MESSAGE[attempt.status] || EXTRA_STEP_DEFAULT);
+      const result = await submit({ identifier: clerkIdentifier, password: values.password });
+      if (result.complete) return;
+      setNotice(result.notice);
     } catch (err) {
       const { fields, form: message } = readClerkErrors(err);
       setErrors((prev) => ({ ...prev, ...fields }));
@@ -70,6 +62,9 @@ export default function ClerkSignInForm() {
     }
     setLoading(false);
   };
+
+  if (forgot) return <ForgotPasswordFlow initialEmail={values.identifier.trim()} onBack={() => setForgot(false)} />;
+  if (pending) return <SignInCodeStep pending={pending} onVerify={verifyCode} onResend={resend} onBack={cancel} />;
 
   return (
     <div>
@@ -109,6 +104,15 @@ export default function ClerkSignInForm() {
           onBlur={handleBlur}
           error={errors?.password}
         />
+        <div className="-mt-2 text-right">
+          <button
+            type="button"
+            onClick={() => setForgot(true)}
+            className="rounded text-sm font-medium text-blue-700 underline-offset-4 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            Forgot password?
+          </button>
+        </div>
 
         <PrimaryButton loading={loading || !isLoaded}>
           Sign In

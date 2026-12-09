@@ -10,6 +10,23 @@ const PARAM_TO_FIELD = {
   code: 'code',
 };
 
+// Clerk's own wording is technical ("Passwords must be 15 characters or more"). These replace it for
+// the cases people actually hit. Keyed by Clerk's error code.
+const FRIENDLY = {
+  form_password_pwned: 'This password has appeared in a data breach, so it is not safe to use. Choose a different one.',
+  form_password_pwned_sign_in: 'This password has appeared in a data breach. Use "Forgot password?" to choose a new one.',
+  form_password_length_too_short: 'Use at least 15 characters.',
+  form_password_not_strong_enough: 'Choose a stronger password: longer, and not a common word or pattern.',
+  form_code_incorrect: 'That code is not correct. Check it and try again.',
+  verification_expired: 'That code has expired. Request a new one.',
+  verification_failed: 'That code could not be verified. Request a new one.',
+  too_many_requests: 'Too many attempts. Wait a minute and try again.',
+};
+
+export function friendlyClerkMessage(code, fallback) {
+  return FRIENDLY[code] || fallback;
+}
+
 export function readClerkErrors(err) {
   if (!isClerkAPIResponseError(err)) {
     return { fields: {}, form: 'Something went wrong. Check your connection and try again.' };
@@ -17,7 +34,7 @@ export function readClerkErrors(err) {
   const fields = {};
   const formMessages = [];
   for (const e of err.errors) {
-    const message = e.longMessage || e.message;
+    const message = friendlyClerkMessage(e.code, e.longMessage || e.message);
     const field = PARAM_TO_FIELD[e.meta?.paramName];
     if (field && !fields[field]) fields[field] = message;
     else if (!field) formMessages.push(message);

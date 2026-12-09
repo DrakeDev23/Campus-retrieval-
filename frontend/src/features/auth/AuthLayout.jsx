@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ROUTES } from '../../routes/paths';
 import BrandedBackground from '../../components/app/BrandedBackground';
-import Brand from '../../components/app/Brand';
+import BrandLink from '../../components/app/BrandLink';
 import { ArrowLeft, Lock } from './ui/icons';
 
 const TABS = [
@@ -20,7 +20,7 @@ export function AlertBox({ children, tone = 'error' }) {
   );
 }
 
-export default function AuthLayout({ title, children }) {
+export default function AuthLayout({ title, children, showModeTabs = true, footerNote = 'University community members only.' }) {
   const location = useLocation();
   const carry = location.state?.from ? { from: location.state.from } : undefined;
 
@@ -43,10 +43,9 @@ export default function AuthLayout({ title, children }) {
         </Link>
 
         <div className="rounded-3xl bg-white/90 backdrop-blur-md shadow-2xl border border-blue-100 px-6 py-8 sm:px-10 sm:py-10">
-          <Link to={ROUTES.home} className="mb-7 flex items-center justify-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-            <Brand size="lg" />
-          </Link>
+          <BrandLink to={ROUTES.home} size="lg" className="mb-7 flex items-center justify-center" />
 
+          {showModeTabs && (
           <nav aria-label="Authentication mode" className="mb-8 grid grid-cols-2 gap-1 rounded-xl border border-blue-100 bg-blue-50/60 p-1">
             {TABS.map(({ to, label }) => (
               <NavLink
@@ -69,12 +68,13 @@ export default function AuthLayout({ title, children }) {
               </NavLink>
             ))}
           </nav>
+          )}
 
           {children}
 
           <p className="mt-8 flex items-center justify-center gap-2 border-t border-blue-100 pt-5 text-xs text-slate-500">
             <Lock className="h-4 w-4 text-blue-700" />
-            University community members only.
+            {footerNote}
           </p>
         </div>
       </div>

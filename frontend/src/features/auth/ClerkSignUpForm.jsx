@@ -6,11 +6,12 @@ import { readClerkErrors } from './clerkErrors';
 import { FormField, PasswordField, PrimaryButton } from './ui/FormField';
 import { ArrowRight, IdCard, Lock, Mail, User } from './ui/icons';
 import {
+  PASSWORD_HINT,
   STUDENT_ID_HINT,
   validateCode,
   validateConfirmPassword,
   validateEmail,
-  validatePassword,
+  validateNewPassword,
   validateRequired,
   validateStudentId,
 } from './validation';
@@ -22,7 +23,7 @@ const validators = {
   lastName: (v) => validateRequired(v.lastName, 'Enter your last name.'),
   studentId: (v) => validateStudentId(v.studentId),
   email: (v) => validateEmail(v.email),
-  password: (v) => validatePassword(v.password),
+  password: (v) => validateNewPassword(v.password),
   confirmPassword: (v) => validateConfirmPassword(v.password, v.confirmPassword),
 };
 
@@ -148,7 +149,7 @@ export default function ClerkSignUpForm() {
         />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <PasswordField label="Password" name="password" autoComplete="new-password" placeholder="Create a password" icon={Lock} controlLabel="passwords" value={values.password} error={errors?.password} {...toggle} {...shared} />
+          <PasswordField label="Password" name="password" autoComplete="new-password" placeholder="Create a password" hint={PASSWORD_HINT} icon={Lock} controlLabel="passwords" value={values.password} error={errors?.password} {...toggle} {...shared} />
           <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" placeholder="Re-enter password" icon={Lock} controlLabel="passwords" value={values.confirmPassword} error={errors?.confirmPassword} {...toggle} {...shared} />
         </div>
 

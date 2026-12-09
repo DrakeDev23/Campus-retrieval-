@@ -10,6 +10,9 @@ import HowItWorksPage from './pages/HowItWorksPage';
 import NotFoundPage from './pages/NotFoundPage';
 import SignInPage from './features/auth/SignInPage';
 import SignUpPage from './features/auth/SignUpPage';
+import AdminLoginPage from './features/auth/AdminLoginPage';
+import AdminInvitePage from './features/auth/AdminInvitePage';
+import AdministratorsPage from './features/admin/AdministratorsPage';
 import StudentHomePage from './features/home/StudentHomePage';
 import AdminHomePage from './features/admin/AdminHomePage';
 import ItemSearchPage from './features/items/ItemSearchPage';
@@ -27,6 +30,8 @@ export default function App() {
     <Routes>
       <Route path={`${ROUTES.signIn}/*`} element={<SignInPage />} />
       <Route path={`${ROUTES.signUp}/*`} element={<SignUpPage />} />
+      <Route path={ROUTES.adminLogin} element={<AdminLoginPage />} />
+      <Route path={ROUTES.adminAcceptInvite} element={<AdminInvitePage />} />
 
       <Route element={<RequireAuth />}>
         <Route path={ROUTES.appHome} element={<RoleHomeRedirect />} />
@@ -43,6 +48,7 @@ export default function App() {
           <Route element={<RequireRole roles={[ROLE.ADMINISTRATOR]} />}>
             <Route path={ROUTES.adminHome} element={<AdminHomePage />} />
             <Route path={ROUTES.adminItemNew} element={<ItemCreatePage />} />
+            <Route path={ROUTES.adminAdministrators} element={<AdministratorsPage />} />
             <Route path={ROUTES.adminItem} element={<AdminItemPage />} />
             <Route path={ROUTES.adminItemClaims} element={<AdminItemClaimsPage />} />
           </Route>
