@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { CAMPUS_BUILDINGS, ITEM_CATEGORY_LABEL, categoryLabel } from '../../constants/catalog';
+import { FOUND_PRESETS } from './searchParams';
 
 const fieldClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500';
@@ -15,7 +16,7 @@ const BUILDING_OPTIONS = CAMPUS_BUILDINGS.map((name) => ({ value: name, label: n
 export default function ItemFilters({ search, onChange, onClear }) {
   const id = useId();
   const [keyword, setKeyword] = useState(search.keyword);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(() => Boolean(search.category || search.location));
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(() => Boolean(search.category || search.location || search.found));
 
   
   const [syncedKeyword, setSyncedKeyword] = useState(search.keyword);
@@ -31,14 +32,14 @@ export default function ItemFilters({ search, onChange, onClear }) {
 
   const categories = withCurrent(CATEGORY_OPTIONS, search.category, categoryLabel);
   const buildings = withCurrent(BUILDING_OPTIONS, search.location, (v) => v);
-  const activeFilterCount = Number(Boolean(search.category)) + Number(Boolean(search.location));
+  const activeFilterCount = Number(Boolean(search.category)) + Number(Boolean(search.location)) + Number(Boolean(search.found));
   const filtered = Boolean(search.keyword || activeFilterCount > 0);
 
   return (
     <form
       role="search"
       onSubmit={submitKeyword}
-      className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 md:space-y-0 md:grid md:gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end"
+      className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 md:space-y-0 md:grid md:gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end"
     >
       <div>
         <label htmlFor={`${id}-keyword`} className="block text-xs font-semibold text-slate-600 mb-1">
@@ -121,6 +122,20 @@ export default function ItemFilters({ search, onChange, onClear }) {
           >
             <option value="">All buildings</option>
             {buildings.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor={`${id}-found`} className="block text-xs font-semibold text-slate-600 mb-1">
+            Found
+          </label>
+          <select id={`${id}-found`} value={search.found} onChange={(e) => onChange({ found: e.target.value })} className={fieldClass}>
+            <option value="">Any time</option>
+            {FOUND_PRESETS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
