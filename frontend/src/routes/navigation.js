@@ -1,5 +1,5 @@
 import { ROLE } from '../constants/enums';
-import { FilePlus, LayoutDashboard, PackageCheck, Search, ShieldCheck } from '../components/app/icons';
+import { FilePlus, LayoutDashboard, PackageCheck, Search, ShieldCheck, Users } from '../components/app/icons';
 import { ROUTES } from './paths';
 
 export const NAVIGATION = Object.freeze({
@@ -12,5 +12,6 @@ export const NAVIGATION = Object.freeze({
     { to: ROUTES.adminHome, label: 'Admin portal', end: true, icon: ShieldCheck },
     { to: ROUTES.items, label: 'Items', icon: PackageCheck },
     { to: ROUTES.adminItemNew, label: 'Record found item', icon: FilePlus },
+    { to: ROUTES.adminAdministrators, label: 'Administrators', icon: Users },
   ],
 });

@@ -1,7 +1,7 @@
 # Product Management Specification & Engineering Sprint Plan
 ## Campus Lost-and-Found Retrieval System (ItemFinder)
 
-**Document Status:** Approved & Active  
+**Document Status:** Product roadmap. For what is built, §11 (MVP delivery status) is authoritative.  
 **Author:** Lead Product Manager  
 **Collaborators:** UI/UX Lead, Lead Software Engineer, QA Engineering Lead, Campus Safety Operations  
 **Target Repository:** `campus-retrieval/frontend` & `campus-retrieval/backend`  
@@ -34,7 +34,7 @@ To build a product that genuinely serves our campus community, we design for thr
 * **Product Response:**
   * Clean, mobile-first claim tracker with clear visual milestones (Stages 1 through 6).
   * Automated PII masking for student IDs and wallet contents on public catalog cards.
-  * Digital retrieval pass with countdown timer and counter PIN for fast, dignified pickup at security desks.
+  * Digital retrieval pass with a counter PIN for fast, dignified pickup at security desks (PIN built; countdown timer and proxy delegation are still Phase 2).
 
 ### 2.2 Persona 2: The Busy Professor / Faculty Member ("Prof. Santos")
 
@@ -408,7 +408,7 @@ To prevent implementation drift between the frontend SPA (`frontend/src/`) and t
 | **DEV-101** | `src/context/AuthContext.jsx`, `src/models/index.js` | `GET /api/v1/auth/me`, `GET /api/v1/users/me`, `PATCH /api/v1/users/me` | `users` table (`role` enum extended to support `faculty`, nullable `department` column). |
 | **DEV-102** | `src/components/dashboard/ReportFoundModal.jsx`, `src/services/foundItemsService.js` | `POST /api/v1/reports` (multipart photo upload), `GET /api/v1/users/me/reports` | `item_reports`, `item_photos` (dual-parent XOR constraint `chk_photo_single_parent` linking to `report_id` prior to approval). |
 | **DEV-103** | `src/pages/BrowseFoundItemsPage.jsx`, `src/services/foundItemsService.js` | `GET /api/v1/items/search`, `GET /api/v1/items` | `items` table (`item_status = 'active'` enforced for non-admins; indexed by `location_building`, `location_room`, `category`). |
-| **DEV-104** | `src/components/common/ItemCard.jsx`, `src/pages/AdminClaimReviewPage.jsx` | `GET /api/v1/items/{item_id}/photos` (15-min S3 Presigned GET URLs) | `item_photos` (magic-byte image validation on upload; public cards mask institutional ID numbers; admins view unmasked evidence). |
+| **DEV-104** | `src/components/common/ItemCard.jsx`, `src/pages/AdminClaimReviewPage.jsx` | `GET /api/v1/items/{item_id}/photos` (15-min signed URLs) | `item_photos` (magic-byte image validation on upload; public cards mask institutional ID numbers; admins view unmasked evidence). |
 | **DEV-105** | `src/pages/AdminClaimReviewPage.jsx`, `src/services/adminService.js` | `GET /api/v1/items/{item_id}/claims` (**Admin strictly**), `PATCH /api/v1/claims/{claim_id}/review` | `claims`, `claim_status_history` (pessimistic lock `SELECT ... FOR UPDATE`; `ClaimStatusHistoryPublicResponse` redacts internal staff notes). |
 | **DEV-106** | `src/pages/RetrievalPassPage.jsx`, `src/services/claimsService.js` | `GET /api/v1/claims/{claim_id}/qr`, `GET /api/v1/claims/{claim_id}` | `claims` (`pass_code` hashed server-side, `pass_expires_at` single source of truth, `authorized_proxy` metadata). |
 | **DEV-107** | `src/components/dashboard/ClaimMessagesThread.jsx`, `src/services/messagesService.js` | `GET /api/v1/claims/{claim_id}/messages`, `POST /api/v1/claims/{claim_id}/messages` | `claim_messages` (strict participant + admin authorization; BOLA/IDOR checks on every request). |
@@ -420,11 +420,11 @@ To prevent implementation drift between the frontend SPA (`frontend/src/`) and t
 
 Developers and AI agents should note an important distinction between the current frontend prototype and the remediated backend architecture (`docs/documentation-review.md`, `AUD-CRIT-005`):
 
-1. **Current Frontend Prototype:** `AdminVerifyPassPage.jsx` and `adminService.js` simulate client-side QR pass code and PIN verification (`verifyPass` and `confirmHandover`), including a local `localStorage` 5-attempt lockout.
+1. **Current Frontend:** `AdminVerifyPassPage.jsx` and `RetrievalPassPage.jsx` were not built. PIN entry is part of `HandoverQueue.jsx` (`VerifyPinForm.jsx`), and the student sees the PIN in `PickupPinCard.jsx` on the claim page. There is no QR scan page.
 2. **Authoritative Backend MVP Rule:** In `api-design.md`, automated QR redemption (`POST /api/v1/claims/redeem`) is **deferred from the initial MVP**. In MVP production:
    * `GET /api/v1/claims/{claim_id}/qr` generates an **informational pickup reference card** for the student/faculty member.
    * Physical handover confirmation is executed by the security officer in the Admin Portal, which updates the item status via `PATCH /api/v1/items/{item_id}/status` (`resolved`) and records the release receipt.
-3. **Security Requirement:** As noted in `src/models/index.js` and `src/services/claimsService.js` (`TODO(backend)`), once connected to FastAPI, **never validate `passCode` or `PIN` client-side**. All validation, Argon2/bcrypt hashing, and rate-limiting (5 attempts / 30s lockout) must execute strictly on the backend.
+3. **PIN handover verification** is implemented as a claim-scoped counter PIN, with no QR scan, pass ID, proxy or receipt. The claimant generates a 6-digit PIN on the claim page, and an administrator enters it in the Handover tab. Validation, hashing and the 5-attempt / 30-second lockout run on the backend only (`api-design.md` section 19, `security-design.md` section 12.6). Manual confirmation with `PATCH /api/v1/items/{item_id}/status` set to `resolved` remains as a fallback.
 
 ---
 
@@ -436,4 +436,34 @@ To measure whether the platform genuinely improves life for students, teachers, 
 2. **Claim Resolution SLA:** **80% of valid claims** progress from Stage 1 (Submitted) to Stage 4 (Retrieval Authorized) within **24–48 hours**.
 3. **Zero PII Exposure:** **0 incidents** of unmasked student ID numbers, home addresses, or internal staff notes leaking to unauthorized users.
 4. **Item Recovery Rate:** Measurable increase in successful handovers (Stage 6: Retrieved) vs. unclaimed items archived at semester end.
+
+---
+
+## 11. MVP Delivery Status (reconciled with the implementation)
+
+The frontend file names used in §5 and §8 (`AuthContext.jsx`, `ReportFoundModal.jsx`, `BrowseFoundItemsPage.jsx`, `ItemCard.jsx`, `AdminClaimReviewPage.jsx`, `ClaimMessagesThread.jsx`, `src/services/*`, `src/models/index.js`) come from the original prototype and do not exist. The implemented equivalents are:
+
+| Spec name | Implemented in |
+|---|---|
+| `src/services/*` | `frontend/src/api/services/` (`itemsService.js`, `claimsService.js`, `reportsService.js`, `messagesService.js`, `qrService.js`, `usersService.js`, `authService.js`) |
+| `AuthContext.jsx` | `frontend/src/auth/` (Clerk identity, `CurrentUserProvider.jsx`, route guards) |
+| `ReportFoundModal.jsx` | `frontend/src/features/reports/ReportFormPage.jsx` |
+| `BrowseFoundItemsPage.jsx`, `ItemCard.jsx` | `frontend/src/features/items/ItemSearchPage.jsx`, `ItemResultCard.jsx`, `ItemFilters.jsx` |
+| `AdminClaimReviewPage.jsx` | `frontend/src/features/admin/AdminItemClaimsPage.jsx`, `ClaimsReviewQueue.jsx` |
+| `ClaimMessagesThread.jsx` | `frontend/src/features/claims/ClaimMessagesThread.jsx` |
+| `AdminVerifyPassPage.jsx`, `RetrievalPassPage.jsx` | Not built. Handover is `HandoverQueue.jsx` (admin) and the pickup card is `QrPickupCard.jsx` (student) |
+| `location_building`, `location_room` columns | Not built. One `location_found_or_lost` text column; see DEV-103 below |
+
+| Task | MVP status | What exists | Deferred to Phase 2 |
+|---|---|---|---|
+| DEV-101 faculty role | Phase 2 (§5 banner) | `student` and `administrator` only | Faculty role, department field |
+| DEV-102 classroom sweep | Phase 2 | Single-item report form (`POST /reports`) | Batch intake, department custody options |
+| DEV-103 location filters | **MVP, delivered with one scope decision** | Building filter (substring on location), "Found" date presets (today, 3 days, week) mapped to `found_from`/`found_to`, keyword search that also matches room numbers, filter state in the URL, one-click clear, empty state with a "Report a missing item" link | Separate floor/room pickers and `location_building`/`location_room` columns. They need a schema change and a controlled location list that the approved database design does not contain |
+| DEV-104 privacy shield | **MVP, delivered** | No photos and masked 9-10 digit numbers for sensitive items everywhere students see them (catalog, claims, QR card, e-mail, search filters); e-mail addresses and phone numbers masked in all student-facing item text; admins see everything. Details: `security-design.md` §20.1 | Blur overlays on photos (students get no photo at all, which is stricter), OCR of photo contents |
+| DEV-105 concurrency-safe approval | **MVP, delivered** | Item row lock, atomic auto-rejection of competing claims, 409 for the loser, bounded lock wait with a "refresh" 409, confirmation dialog stating how many competing claims will be rejected (`AdminItemClaimsPage.jsx`), e-mail to all affected claimants | In-app notification inbox (§6.9 of the API design) |
+| DEV-106 retrieval pass and proxy | **Pickup PIN delivered; rest Phase 2** | Informational pickup card with signed reference (`GET /claims/{id}/qr`); claimant-generated 6-digit pickup PIN, shown once, with replacement and a handed-over state | Pass ID, QR pass page, countdown, proxy delegation, receipts |
+| DEV-107 messaging | **MVP core delivered; extras deferred by decision** | Private claimant-admin thread, 10-second polling, strict participant checks, closed thread after withdrawal or handover, e-mail to the claimant when staff write (no message body in the mail) | File attachments, read receipts, unread-message badges, system-event messages in the thread. None is in the approved API or database design (`claim_messages` has only `content`); each needs new columns or tables and endpoints. Status changes are visible in the claim timeline (`ClaimTimeline.jsx`) |
+| DEV-108 officer verification | **PIN verification delivered; rest Phase 2** | Administrator enters the PIN (`POST /claims/{id}/pickup-pin/verify`): hashed, 5 attempts then 30 s lockout, single use, every attempt logged (duplicate attempts included); manual `PATCH /items/{id}/status` to `resolved` remains as a fallback | QR scan, officer notes at release, printable receipts |
+
+The deferrals marked "by decision" were made because the approved API and database designs, which `documentation-review.md` records as the contract, do not contain them. If the project owner wants them in the MVP, they need a design change first, then a migration.
 

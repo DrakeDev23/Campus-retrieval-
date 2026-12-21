@@ -33,7 +33,7 @@ Students can use the system to:
 - Submit claims when they believe an item belongs to them.
 - Communicate privately with administrators during claim verification.
 - Track their submitted reports and ownership claims.
-- Receive notifications about relevant updates.
+- Receive e-mail notifications about relevant updates.
 
 ### Campus Administrators
 
@@ -74,7 +74,7 @@ Administrators can use the system to:
 - **Backend:** FastAPI, Python, Pydantic, SQLAlchemy
 - **Database:** PostgreSQL (Neon)
 - **Authentication:** Clerk
-- **Image Storage:** AWS S3
+- **Image Storage:** Supabase Storage
 - **Email Notifications:** Resend
 - **API:** RESTful JSON API
 
@@ -84,25 +84,86 @@ The MVP workflows are implemented: reporting, catalog search, claims, private me
 
 Behaviour worth knowing:
 
-- Photos of ID, wallet and document items (`items.is_sensitive`) are never returned to students, and 9 to 10 digit numbers in their text are masked. Administrators see everything.
+- Photos of ID, wallet and document items (`items.is_sensitive`) are never returned to students, and 9 to 10 digit numbers in their text are masked everywhere students see item text: catalog, claims, QR cards, e-mails and search filters. E-mail addresses and phone numbers are masked in all student-facing item text. Administrators see everything.
+- Uploaded photos are decoded and re-encoded (metadata such as GPS position is removed). Administrative decisions are written to the `app.audit` log.
 - Requests are rate limited in process memory (per user for writes, per address overall). Use a shared store before running more than one worker or replica.
 - Approving a claim rejects competing pending claims. An administrator can release a claimed item that was not collected (`PATCH /items/{id}/status` with `active`).
 - Deleting an account anonymises the local record. The Clerk identity must be deleted separately in Clerk.
 - There is no mock API or seeded data in the application. Sign-in is Clerk only.
-- Automated QR redemption, faculty roles, department routing and proxy pickup are Phase 2.
+- Pickup PIN handover: after approval the student generates a 6-digit PIN (shown once, only a hash is stored). The administrator enters it in the Handover tab. Five wrong PINs lock that claim for 30 seconds. Manual confirmation remains available. See `docs/api-design.md` section 19.
+- Automated QR redemption, faculty roles, department routing, proxy pickup, message attachments, read receipts, unread badges and separate floor/room fields are Phase 2 (`docs/product-manager-specification.md` §11).
+- The nginx image sends a report-only Content-Security-Policy by default. Enforce one after checking it against your Clerk and Supabase hosts (`frontend/README.md`).
 
 ## Running and deploying
 
+For a release (secrets, Supabase Storage, backups, staging, smoke checklist) follow `docs/release-runbook.md`.
+
 - Development: `docker compose up --build` (PostgreSQL, API, Vite dev server).
-- Production-style: `docker-compose.prod.yml` (nginx serving the built SPA and proxying `/api` to the API; PostgreSQL, S3 and Resend are external). The API refuses to start with unsafe settings; the frontend build refuses mock switches, test Clerk keys in production mode and secrets in `VITE_*`.
+- Production-style: `docker-compose.prod.yml` (nginx serving the built SPA and proxying `/api` to the API; PostgreSQL, Supabase Storage and Resend are external). The API refuses to start with unsafe settings; the frontend build refuses mock switches, test Clerk keys in production mode and secrets in `VITE_*`.
 
 Checks:
 
 ```bash
 cd backend && ruff check . && TEST_DATABASE_URL=... pytest && DATABASE_URL=... alembic check
 cd frontend && npm run lint && npm test && VITE_CLERK_PUBLISHABLE_KEY=pk_live_... npm run build
-cd frontend && E2E_DATABASE_URL=... npm run test:e2e   # real API + PostgreSQL; Clerk and S3 stubbed
+cd frontend && E2E_DATABASE_URL=... npm run test:e2e   # real API + PostgreSQL; Clerk and Supabase Storage stubbed
 ```
+
+## Admin handover
+
+Administrators never need a student ID. Students still must have one (6 to 10 digits).
+
+**First administrator (once).** Run this with the stack up:
+
+```bash
+docker compose exec backend python -m app.cli create-admin --email <email>
+```
+
+If that address already has an account here, it is promoted at once. Otherwise an invitation is recorded
+and Clerk e-mails a sign-up link; the person becomes an administrator when they first sign in with that
+verified address. If the person already has a Clerk account (for example one you created in the Clerk
+dashboard with a password and a verified email), add `--no-invite-email` and they sign in at
+`/admin/login`. Administrators do not need a student ID. In Clerk, Username must be enabled but
+**not required**. There is no environment variable for this.
+
+**Add a successor.** Sign in at `/admin/login`, open **Administrators** in the sidebar and use
+**Add administrator** (name and email).
+- New address: Clerk e-mails an invitation. The person opens the link, chooses a password, and is an
+  administrator from their first sign-in. The role is matched on the verified email. Invitations expire
+  after `ADMIN_INVITE_TTL_DAYS` (14) and can be revoked from the same page.
+- Address that already has an account here (for example a student): the account is promoted at once.
+- Address that already exists in Clerk but has never signed in here: no e-mail is sent. They sign in at `/admin/login`.
+
+**Retire the former administrator.** After the successor has signed in, open **Administrators** and
+choose **Deactivate** (blocks sign-in, reversible) or **Demote** (becomes a student) for the former
+administrator. The system refuses (409) any change that would leave no active administrator, so add
+or reactivate someone else first. Every promotion, demotion, deactivation and reactivation is written
+to the `app.audit` log with the acting and the affected account.
+
+**Break-glass: nobody can sign in as administrator.** Promote one existing account directly in the
+database the API uses. With the Docker setup that is the compose `db` service, not the
+`DATABASE_URL` in `backend/.env` (compose overrides it):
+
+```bash
+docker compose exec db psql -U postgres -d campus_retrieval -c \
+  "UPDATE users SET role = 'administrator', is_active = true WHERE email = 'you@example.edu';"
+```
+
+Without Docker, run the same `UPDATE` with `psql "$DATABASE_URL"`. The person must have signed in at
+least once so that the row exists. The role is read from the database on every request, so no restart is
+needed; sign out and in once to clear the 5-minute browser cache of the profile.
+
+## Known limitations and future work
+
+Not built yet. Each item is planned, not available:
+
+- Faculty role and workflows
+- Classroom sweep intake
+- Department routing
+- Proxy pickup
+- Automated QR redemption (`POST /claims/redeem`). The QR pickup card is informational only.
+- In-app notification inbox. Notifications are sent by e-mail only.
+- Editable phone number
 
 ## Project Scope
 

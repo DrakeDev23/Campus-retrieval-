@@ -28,6 +28,8 @@ class Claim(Base):
         ),
         Index("ix_claims_item_status_submitted", "item_id", "claim_status", "submitted_at"),
         Index("ix_claims_claimant_submitted", "claimant_user_id", "submitted_at"),
+        # Target of the composite foreign key from pickup_pins, so a PIN's item is always the claim's item.
+        Index("uq_claims_id_item", "id", "item_id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

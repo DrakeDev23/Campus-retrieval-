@@ -21,7 +21,7 @@ def list_item_photos(item_id: uuid.UUID, user: User = Depends(get_current_user),
     item = items.visible_item(db, user, item_id)
     if items.photos_hidden_for(user, item):
         return []
-    return [photos.to_response(p, hide_internal=not is_admin(user)) for p in photos.photos_for(db, item_id=item.id)]
+    return photos.to_responses(photos.photos_for(db, item_id=item.id), hide_internal=not is_admin(user))
 
 
 @router.post(

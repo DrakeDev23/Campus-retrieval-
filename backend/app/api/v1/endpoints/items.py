@@ -1,6 +1,7 @@
 """/items catalog, search, status and the admin claims queue (api-design.md §6.2, §6.4, §7.5b)."""
 
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -23,14 +24,15 @@ search_limit = Depends(user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE")
 ItemOut = ItemAdminDetail | ItemDetail
 
 
-def _search(viewer: User, db: Session, keyword, category, location, item_status, has_pending_claims, sort, paging: PageParams):
+def _search(viewer: User, db: Session, keyword, category, location, item_status, has_pending_claims, sort, found_from, found_to, paging: PageParams):
     if not is_admin(viewer) and (
         (item_status is not None and item_status != ItemStatus.ACTIVE) or has_pending_claims is not None
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only administrators can filter by item status or claims.")
     return items.search(
         db, viewer, keyword=keyword, category=category, location=location, item_status=item_status,
-        has_pending_claims=has_pending_claims, sort=sort, page=paging.page, page_size=paging.page_size,
+        has_pending_claims=has_pending_claims, sort=sort, found_from=found_from, found_to=found_to,
+        page=paging.page, page_size=paging.page_size,
     )
 
 
@@ -41,7 +43,11 @@ def _query_params(
     item_status: ItemStatus | None = Query(None, alias="status"),
     has_pending_claims: bool | None = Query(None),
     sort: ItemSort = Query("-updated_at"),
+    found_from: date | None = Query(None),
+    found_to: date | None = Query(None),
 ):
+    if found_from and found_to and found_from > found_to:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "found_from must not be after found_to.")
     return {
         "keyword": (keyword or "").strip() or None,
         "category": (category or "").strip() or None,
@@ -49,6 +55,8 @@ def _query_params(
         "item_status": item_status,
         "has_pending_claims": has_pending_claims,
         "sort": sort,
+        "found_from": found_from,
+        "found_to": found_to,
     }
 
 

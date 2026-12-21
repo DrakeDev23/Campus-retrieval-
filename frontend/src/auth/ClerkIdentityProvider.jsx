@@ -16,7 +16,7 @@ function ClerkBridge({ children }) {
       mode: IDENTITY_MODE.CLERK,
       isLoaded,
       isSignedIn: Boolean(isSignedIn),
-      signOut: () => signOut({ redirectUrl: ROUTES.home }),
+      signOut: (options) => signOut({ redirectUrl: ROUTES.home, ...options }),
     }),
     [isLoaded, isSignedIn, signOut],
   );

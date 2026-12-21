@@ -18,6 +18,7 @@ import { cardPadded, dangerButton, fieldClass, labelClass, linkClass, successBut
 import { personName } from '../home/displayName';
 import Pagination from '../items/Pagination';
 import { formatTimestamp } from '../items/format';
+import VerifyPinForm from './VerifyPinForm';
 
 const PAGE_SIZE = 20;
 
@@ -50,7 +51,7 @@ export default function HandoverQueue() {
       ) : (
         <>
           <p className="text-sm text-slate-600">
-            Check the student's ID and compare the pickup reference on their card before confirming. The QR code is informational only.
+            Check the student's ID, then enter the 6-digit PIN the student generated on their claim page. Use manual confirmation only if the PIN cannot be used. The QR code is informational only.
           </p>
           <ul className="grid gap-4 md:grid-cols-2">
             {query.data.items.map((item) => (
@@ -141,11 +142,12 @@ function HandoverCard({ item, onDone }) {
       ) : (
         <p className="text-sm text-amber-800">No approved claim found for this item.</p>
       )}
+      {approved && <VerifyPinForm claimId={approved.id} onVerified={() => onDone(item.title)} />}
       {mutation.error && !open && <FormError error={mutation.error} />}
       <div className="pt-2 border-t border-slate-200">
         <div className="flex flex-wrap gap-3">
           <button type="button" className={`${successButton} w-full sm:w-auto`} onClick={() => setOpen(true)} disabled={!approved || mutation.isPending}>
-            Confirm handover
+            Confirm handover manually
           </button>
           <button type="button" className={`${dangerButton} w-full sm:w-auto`} onClick={() => setReleasing(true)} disabled={!approved || release.isPending}>
             Not collected: release item

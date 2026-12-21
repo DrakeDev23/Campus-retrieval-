@@ -37,7 +37,8 @@ FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 
 ENV API_UPSTREAM=http://backend:8000 \
     NGINX_RESOLVER=127.0.0.11 \
-    CONTENT_SECURITY_POLICY=""
+    CONTENT_SECURITY_POLICY="" \
+    CONTENT_SECURITY_POLICY_REPORT_ONLY="default-src 'self'; script-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com; connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://clerk-telemetry.com; img-src 'self' data: blob: https://*.supabase.co https://img.clerk.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src https://challenges.cloudflare.com https://*.clerk.accounts.dev https://*.clerk.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080

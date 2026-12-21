@@ -387,22 +387,167 @@ def test_student_id_prefix_stripping(username, expected):
 
 
 
-async def test_initial_admin_email_bootstraps_administrator(env, monkeypatch):
-    monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", " Jane.Doe@example.com ")
+# ---- administrators and student IDs (provisioning rules) ---------------------------------------
+
+
+from datetime import timedelta  # noqa: E402
+
+from app.models.admin_invitation import AdminInvitation  # noqa: E402
+from app.services.common import utcnow  # noqa: E402
+
+
+def _invite(Session, email="jane.doe@example.com", first_name="Janet", last_name="Invited", **fields):
+    with Session() as db:
+        db.add(AdminInvitation(email=email, first_name=first_name, last_name=last_name, expires_at=utcnow() + timedelta(days=14), **fields))
+        db.commit()
+
+
+async def test_student_without_a_student_id_is_rejected_and_nothing_is_created(env):
+    env["clerk"]["payload"] = clerk_user_payload(username=None)
+    response = await get_me(env["client"], make_token())
+    assert response.status_code == 403 and "student ID" in response.json()["error"]["message"]
+    with env["Session"]() as db:
+        assert db.scalar(select(func.count()).select_from(User)) == 0
+
+
+@pytest.mark.parametrize("username", ["s12345", "stu20240123", "20240123", "s12345678901", ""])
+async def test_student_with_an_invalid_student_id_is_rejected(env, username):
+    env["clerk"]["payload"] = clerk_user_payload(username=username)
+    assert (await get_me(env["client"], make_token())).status_code == 403
+
+
+async def test_student_with_a_valid_student_id_is_provisioned(env):
+    response = await get_me(env["client"], make_token())
+    assert response.status_code == 200 and response.json()["role"] == "student"
+
+
+async def test_invited_address_becomes_administrator_on_first_sign_in_without_a_student_id(env):
+    _invite(env["Session"])
+    env["clerk"]["payload"] = clerk_user_payload(username=None, first_name=None)  # no username, no name
+    response = await get_me(env["client"], make_token())
+    assert response.status_code == 200 and response.json()["role"] == "administrator"
+    assert response.json()["first_name"] == "Janet"  # name from the invitation
+    with env["Session"]() as db:
+        user = db.scalar(select(User))
+        invitation = db.scalar(select(AdminInvitation))
+        assert user.student_id is None
+        assert invitation.accepted_at is not None and invitation.accepted_user_id == user.id
+
+
+async def test_invitation_matches_the_verified_email_only(env):
+    _invite(env["Session"], email="someone.else@example.com")
+    env["clerk"]["payload"] = clerk_user_payload(username=None)
+    assert (await get_me(env["client"], make_token())).status_code == 403  # not invited, no student ID
+    env["clerk"]["payload"] = clerk_user_payload(email_status="unverified", username=None)
+    assert (await get_me(env["client"], make_token())).status_code == 403
+
+
+async def test_expired_or_used_invitations_do_not_grant_the_role(env):
+    _invite(env["Session"])
+    with env["Session"]() as db:
+        db.scalar(select(AdminInvitation)).expires_at = utcnow() - timedelta(minutes=1)
+        db.commit()
+    env["clerk"]["payload"] = clerk_user_payload(username=None)
+    assert (await get_me(env["client"], make_token())).status_code == 403
+    env["clerk"]["payload"] = clerk_user_payload()  # with a student ID: an ordinary student
+    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+
+
+async def test_an_invitation_is_used_once(env):
+    _invite(env["Session"])
+    env["clerk"]["payload"] = clerk_user_payload(username=None)
+    assert (await get_me(env["client"], make_token())).json()["role"] == "administrator"
+    with env["Session"]() as db:
+        assert db.scalar(select(AdminInvitation).where(AdminInvitation.accepted_at.is_(None))) is None
+
+
+async def test_provisioning_never_reads_the_role_from_clerk(env):
+    payload = clerk_user_payload()
+    payload["public_metadata"] = {"role": "administrator"}
+    payload["unsafe_metadata"] = {"role": "administrator"}
+    env["clerk"]["payload"] = payload
+    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+
+
+# ---- invitation matching: existing rows, used or expired invitations, casing and padding ----------
+
+
+async def test_existing_student_with_a_later_invitation_becomes_administrator_at_next_sign_in(env):
+    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+    _invite(env["Session"])
+    response = await get_me(env["client"], make_token())
+    assert response.json()["role"] == "administrator"
+    with env["Session"]() as db:
+        user = db.scalar(select(User))
+        invitation = db.scalar(select(AdminInvitation))
+        assert user.student_id == "20240123"  # an existing student keeps their ID
+        assert invitation.accepted_at is not None and invitation.accepted_user_id == user.id
+    with env["Session"]() as db:  # used once: nothing left to match
+        assert db.scalar(select(AdminInvitation).where(AdminInvitation.accepted_at.is_(None))) is None
+
+
+async def test_used_invitation_gives_a_student(env):
+    _invite(env["Session"])
+    with env["Session"]() as db:
+        db.scalar(select(AdminInvitation)).accepted_at = utcnow()
+        db.commit()
+    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+
+
+async def test_expired_invitation_does_not_promote_an_existing_student(env):
+    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+    _invite(env["Session"])
+    with env["Session"]() as db:
+        db.scalar(select(AdminInvitation)).expires_at = utcnow() - timedelta(minutes=1)
+        db.commit()
+    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+
+
+@pytest.mark.parametrize("stored", ["jane.doe@example.com", "  Jane.Doe@EXAMPLE.com ", "JANE.DOE@EXAMPLE.COM\t"])
+async def test_invitation_matches_whatever_the_casing_or_padding(env, stored):
+    _invite(env["Session"], email=stored)  # stored raw, bypassing the API's normalization
+    env["clerk"]["payload"] = clerk_user_payload(username=None)
     assert (await get_me(env["client"], make_token())).json()["role"] == "administrator"
 
 
-async def test_bootstrap_requires_exact_verified_email(env, monkeypatch):
-    monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", "someone.else@example.com")
+async def test_invitation_is_not_used_up_when_the_account_cannot_be_created(env):
+    with env["Session"]() as db:  # another account already owns this address
+        db.add(User(clerk_user_id="user_someone_else", email="jane.doe@example.com", role="student", student_id="99999999"))
+        db.commit()
+    _invite(env["Session"])
+    env["clerk"]["payload"] = clerk_user_payload(username=None)
+    assert (await get_me(env["client"], make_token())).status_code == 409
+    with env["Session"]() as db:
+        assert db.scalar(select(AdminInvitation)).accepted_at is None
+        assert db.scalar(select(func.count()).select_from(User)) == 1
+
+
+async def test_deactivated_student_is_not_promoted_by_an_invitation(env):
+    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+    with env["Session"]() as db:
+        db.scalar(select(User)).is_active = False
+        db.commit()
+    _invite(env["Session"])
+    assert (await get_me(env["client"], make_token())).status_code == 403
+    with env["Session"]() as db:
+        assert db.scalar(select(User)).role == "student"
+        assert db.scalar(select(AdminInvitation)).accepted_at is None
+
+
+# ---- the old INITIAL_ADMIN_EMAIL shortcut is gone: only invitations create administrators ------------
+
+
+async def test_without_an_invitation_a_verified_address_is_only_ever_a_student(env):
     assert (await get_me(env["client"], make_token())).json()["role"] == "student"
 
 
-async def test_empty_initial_admin_email_disables_bootstrap(env, monkeypatch):
-    monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", "")
+async def test_the_initial_admin_email_setting_no_longer_exists_and_grants_nothing(env, monkeypatch):
+    assert "INITIAL_ADMIN_EMAIL" not in type(settings).model_fields
+    monkeypatch.setenv("INITIAL_ADMIN_EMAIL", "jane.doe@example.com")  # an old .env line must be inert
     assert (await get_me(env["client"], make_token())).json()["role"] == "student"
+    env["clerk"]["payload"] = clerk_user_payload(username=None)  # and it never waived the student ID rule
+    with env["Session"]() as db:
+        db.execute(User.__table__.delete())
+        db.commit()
+    assert (await get_me(env["client"], make_token())).status_code == 403
 
-
-async def test_bootstrap_only_applies_at_creation(env, monkeypatch):
-    assert (await get_me(env["client"], make_token())).json()["role"] == "student"
-    monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", "jane.doe@example.com")
-    assert (await get_me(env["client"], make_token())).json()["role"] == "student"

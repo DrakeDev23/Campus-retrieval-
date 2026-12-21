@@ -4,7 +4,7 @@
 
 The Item Finder / Campus Lost-and-Found Retrieval System is a campus-oriented item recovery platform designed to support reporting, search, claim review, and item verification workflows. The proposed system architecture, database design, and API design already define the intended system boundary, user roles, data entities, and external service interactions. This document describes the logical module decomposition of the system and explains how the modules collaborate to support the operational lifecycle of item reports, item records, claims, and private communication.
 
-This document is a pre-implementation design specification. It describes the intended modular structure rather than a completed implementation. The module design remains consistent with the existing architecture documents and does not introduce unsupported technologies or features.
+This document describes the modular structure of the implemented MVP (`backend/app/{api,services,models,schemas,core}`). The module design remains consistent with the existing architecture documents and does not introduce unsupported technologies or features.
 
 ---
 
@@ -46,7 +46,7 @@ The system is decomposed into the following modules:
 | QR Code Management | QR generation and retrieval for verified claims | Students, Administrators |
 | Administrative Management | Review and moderation across item and claim workflows | Administrators |
 
-These modules interact through the FastAPI backend and are supported by PostgreSQL, AWS S3, Clerk, and Resend. The frontend consumes the module services via API endpoints and presents the results to the user interface.
+These modules interact through the FastAPI backend and are supported by PostgreSQL, Supabase Storage, Clerk, and Resend. The frontend consumes the module services via API endpoints and presents the results to the user interface.
 
 ---
 
@@ -61,7 +61,7 @@ This module manages the identity lifecycle of the application, including authent
 - validate Clerk session tokens
 - resolve the authenticated user from the verified Clerk identity
 - load or initialize the local application user profile
-- assign or read the user role (administrators are provisioned via backend bootstrap / database seeding using an environment configuration whitelist `INITIAL_ADMIN_EMAIL`, never via client-supplied role parameters)
+- assign or read the user role (administrators are provisioned through invitations or `python -m app.cli create-admin`, never via client-supplied role parameters)
 - support profile retrieval and permitted updates
 - enforce backend authorization for protected routes
 
@@ -128,7 +128,7 @@ This module handles the submission and moderation of user reports for missing or
 
 #### Responsibilities
 - accept found-item and missing-item submissions with optional multipart image upload
-- validate report data, file type, file size, and magic bytes before uploading to AWS S3
+- validate report data, file type, file size, and magic bytes before uploading to Supabase Storage
 - persist report entries in `item_reports` and photo metadata in `item_photos` linked via `report_id`
 - support report review by administrators
 - distinguish report records from canonical item records:
@@ -184,7 +184,7 @@ This module handles the submission and moderation of user reports for missing or
 
 #### Processing Workflow
 1. Student submits a report (with optional image file via multipart form data).
-2. Backend authenticates user, validates data, inspects image magic bytes, and uploads to S3.
+2. Backend authenticates user, validates data, inspects image magic bytes, and uploads to Supabase Storage.
 3. Report is stored in `item_reports` (status: `pending_review`), and photo is saved in `item_photos` (`report_id = report.id, item_id = NULL`).
 4. Administrator reviews the report via `/api/v1/reports/{id}/review`.
 5. If report is `found` and approved:
@@ -244,7 +244,7 @@ This module manages canonical item records (`items`) representing verified physi
 - photo references
 
 #### Outputs
-- item detail payload (with S3 Presigned GET URLs)
+- item detail payload (with signed URLs)
 - item list payload
 - updated item status and metadata
 
@@ -298,7 +298,7 @@ This module supports item discovery and browsing. It allows students and adminis
   - for students: filter strictly `item_status = 'active'`. Non-active items (`claimed`, `resolved`, `archived`) and private missing-item reports are completely excluded
   - for administrators: permit queries across all item statuses
 - return list results with pagination and optional sorting
-- generate short-lived AWS S3 Presigned GET URLs for item photos
+- generate short-lived Supabase Storage signed URLs for item photos
 
 #### Main Functionalities
 - keyword search over item title and description
@@ -314,7 +314,7 @@ This module supports item discovery and browsing. It allows students and adminis
 - query parameters: `keyword`, `category`, `status` (admin only), `location`, `page`, `page_size`, `sort`
 
 #### Outputs
-- paginated item list with photo presigned URLs
+- paginated item list with photo signed URLs
 - total matching count and pagination metadata
 
 #### Database Entities Involved
@@ -335,7 +335,7 @@ This module supports item discovery and browsing. It allows students and adminis
 2. Backend authenticates caller and inspects user role.
 3. If user is a student, backend injects `WHERE item_status = 'active'` into the SQL query.
 4. Backend executes query against `items` and joins primary `item_photos`.
-5. Presigned GET URLs are generated for attached photo keys.
+5. signed URLs are generated for attached photo keys.
 6. Paginated result set is returned to the frontend.
 
 #### Validation and Authorization Requirements
@@ -500,20 +500,20 @@ This module supports private claim-thread communication between authorized claim
 ### 4.7 Item Photo Management
 
 #### Purpose
-This module manages item photo upload, validation, metadata persistence, S3 Presigned URL generation, and authorized deletion. It maintains the separation between binary objects in AWS S3 and metadata in PostgreSQL, and supports dual-parent association (`report_id` during report submission and `item_id` for canonical items).
+This module manages item photo upload, validation, metadata persistence, signed URL generation, and authorized deletion. It maintains the separation between binary objects in Supabase Storage and metadata in PostgreSQL, and supports dual-parent association (`report_id` during report submission and `item_id` for canonical items).
 
 #### Responsibilities
 - validate uploaded file size (<= 5 MB), allowed MIME types (`image/jpeg`, `image/png`, `image/webp`), and file magic bytes
 - authenticate and authorize the upload request
-- upload image to AWS S3 using unpredictable object keys
+- upload image to Supabase Storage using unpredictable object keys
 - persist metadata in `item_photos` with parentage validation (ensuring exactly one parent: `report_id` OR `item_id`)
-- generate secure, short-lived AWS S3 Presigned GET URLs for authorized image rendering
-- coordinate atomic transfer of photo association from `report_id` to `item_id` upon report approval without re-uploading S3 objects
+- generate secure, short-lived Supabase Storage signed URLs for authorized image rendering
+- coordinate atomic transfer of photo association from `report_id` to `item_id` upon report approval without re-uploading storage objects
 - support photo deletion by authorized administrators
 
 #### Main Functionalities
 - upload item photo (attached to report or canonical item)
-- generate presigned view URLs for authorized users
+- generate signed view URLs for authorized users
 - set primary photo for an item (`PATCH /api/v1/items/{item_id}/photos/{photo_id}/primary`)
 - delete item photo
 
@@ -527,7 +527,7 @@ This module manages item photo upload, validation, metadata persistence, S3 Pres
 - optional `is_primary` flag
 
 #### Outputs
-- uploaded photo metadata record with temporary S3 Presigned GET URL
+- uploaded photo metadata record with temporary signed URL
 - object reference and metadata stored in PostgreSQL
 
 #### Database Entities Involved
@@ -551,18 +551,18 @@ This module manages item photo upload, validation, metadata persistence, S3 Pres
 1. User submits photo upload for a report or canonical item.
 2. Backend authenticates user and verifies authorization.
 3. File magic bytes, MIME type, and size are validated.
-4. Backend uploads binary object to AWS S3.
+4. Backend uploads binary object to Supabase Storage.
 5. Metadata is saved in `item_photos` (linked via `report_id` or `item_id`).
-6. Presigned GET URL is generated and returned with metadata to frontend.
+6. signed URL is generated and returned with metadata to frontend.
 
 #### Validation and Authorization Requirements
 - binary magic bytes must match declared MIME type
 - photo must belong to exactly one parent (`report_id` OR `item_id`)
-- S3 bucket remains private; direct public URLs are strictly forbidden
+- The storage bucket remains private; direct public URLs are strictly forbidden
 
 #### Failure Scenarios
 - invalid file type, spoofed extension, or file > 5 MB
-- S3 network timeout or storage failure
+- Storage network timeout or storage failure (upload: 503 and nothing is saved; catalog listings return items without photos)
 - orphaned metadata (prevented via rollback on DB error)
 
 ---
@@ -622,7 +622,7 @@ This module generates non-sensitive, signed QR references for students with appr
 - validate that claim status is `approved` before generating QR references
 - generate signed, non-sensitive reference payloads (excluding raw DB keys and personal info)
 - clearly communicate that QR possession alone does not constitute proof of ownership
-- **Scope Boundary:** Automated QR code scanning and redemption (`POST /api/v1/claims/redeem`) is explicitly **deferred** from the initial MVP release. Handover confirmation is conducted directly by administrators in the web portal via `/api/v1/items/{item_id}/status`.
+- **Scope Boundary:** Automated QR code scanning and redemption (`POST /api/v1/claims/redeem`) remains **deferred**. Handover is confirmed by administrators in the web portal, with the claimant's pickup PIN (`app/services/pickup_pin.py`, `api-design.md` section 19) or manually via `/api/v1/items/{item_id}/status`.
 
 #### Main Functionalities
 - generate/retrieve QR reference card for verified claims
@@ -697,7 +697,7 @@ This ownership model preserves strict relational consistency and separates repor
 | Module | Depends On | Purpose of Dependency |
 |---|---|---|
 | Authentication and User Management | None | Provides identity and local profile context for all authenticated workflows |
-| Item Photo Management (Foundation) | Authentication and User Management | Provides file validation, S3 upload, and photo metadata persistence |
+| Item Photo Management (Foundation) | Authentication and User Management | Provides file validation, storage upload, and photo metadata persistence |
 | Found and Missing Item Reporting | Authentication and User Management, Item Photo Management, Item Management | Validates identity, stores reports with photos, coordinates item creation on approval |
 | Item Management | Authentication and User Management, Item Photo Management | Maintains canonical items, direct staff logging, and status transitions |
 | Search and Filtering | Authentication and User Management, Item Management, Item Photo Management | Retrieves active items with Presigned photo URLs |
@@ -774,7 +774,7 @@ This ownership model preserves strict relational consistency and separates repor
 
 1. User submits a photo associated with an item.
 2. Item Photo Management validates file metadata and permissions.
-3. File is uploaded to AWS S3.
+3. File is uploaded to Supabase Storage.
 4. PostgreSQL stores the metadata in item_photos.
 5. Item details later display the stored photo references.
 
@@ -819,7 +819,7 @@ flowchart LR
     CLAIMS --> DB
     CHAT --> DB
     PHOTOS --> DB
-    PHOTOS --> S3[(AWS S3)]
+    PHOTOS --> S3[(Supabase Storage)]
     EMAIL --> RESEND[Resend]
     AUTH --> CLERK[Clerk]
 ```
@@ -837,7 +837,7 @@ sequenceDiagram
 
     Student->>FE: Submit found-item report with image
     FE->>M: POST /reports (multipart)
-    M->>PHOTOS: Validate image & upload to S3
+    M->>PHOTOS: Validate image & upload to storage
     PHOTOS->>DB: Save photo metadata (report_id = report.id, item_id = NULL)
     M->>DB: Save report record (status: pending_review)
     Admin->>FE: Review report
@@ -946,7 +946,7 @@ sequenceDiagram
     actor Admin as Administrator
     participant FE as React Frontend
     participant PHOTOS as Item Photo Management
-    participant S3 as AWS S3
+    participant S3 as Supabase Storage
     participant DB as PostgreSQL
 
     Admin->>FE: Upload photo for canonical item
@@ -955,7 +955,7 @@ sequenceDiagram
     PHOTOS->>S3: Upload binary object
     S3-->>PHOTOS: Object key reference
     PHOTOS->>DB: Save photo metadata (item_id = item.id, report_id = NULL)
-    PHOTOS-->>FE: Return photo metadata with Presigned GET URL
+    PHOTOS-->>FE: Return photo metadata with signed URL
 ```
 
 ### 8.8 Email Notification
@@ -1026,7 +1026,7 @@ Each module must validate input before performing operation-level logic:
 
 - Clerk is responsible for authentication identity checks
 - Resend receives only minimal, authorized email content (internal notes excluded)
-- AWS S3 accepts uploads only through validated backend-mediated requests; objects are private and delivered via short-lived Presigned GET URLs
+- Supabase Storage accepts uploads only through validated backend-mediated requests; objects are private and delivered via short-lived signed URLs
 - no secret credentials are exposed to the frontend
 
 ---
@@ -1051,7 +1051,7 @@ The following workflows require consistent transaction handling:
 - claim approval together with item status update and competing claims auto-rejection (pessimistic lock via `SELECT ... FOR UPDATE`)
 - found report approval leading to canonical item creation and photo parent transfer
 - item status change after successful physical handover
-- photo metadata persistence after S3 upload succeeds
+- photo metadata persistence after storage upload succeeds
 
 ### 10.3 Workflow Validation
 
@@ -1071,7 +1071,7 @@ Invalid transitions must be rejected and logged as business-rule violations rath
 
 The following design decisions are formally resolved:
 
-- **Dual-Parent Photo Lifecycle:** Found reports ingest photos with `report_id`. On approval, photo metadata transfers atomically to `item_id`. S3 objects are preserved without re-upload.
+- **Dual-Parent Photo Lifecycle:** Found reports ingest photos with `report_id`. On approval, photo metadata transfers atomically to `item_id`. storage objects are preserved without re-upload.
 - **Canonical Item Ingestion:** Approved found reports create canonical items. Missing reports remain active inquiry alerts. Direct staff logging is supported via `POST /api/v1/items`.
 - **Competing Claim Concurrency:** Multiple pending claims are permitted per item. Approving one claim acquires a row lock, sets item to `claimed`, and auto-rejects competing claims with audit logging.
 - **IDOR Protection on Claims:** `GET /items/{item_id}/claims` is restricted to administrators. Students can only query `/users/me/claims` or `/claims/{claim_id}` where they are the owner.
@@ -1088,4 +1088,4 @@ The Item Finder / Campus Lost-and-Found Retrieval System is organized into a set
 
 The module design preserves modularity and supports maintainability by separating concerns such as identity, reporting, item lifecycle, claim review, communication, and external integrations. It also supports data integrity, security, and operational clarity by emphasizing backend authorization, resource ownership checks, and transaction-aware workflow design.
 
-This document provides a practical framework for the subsequent design and implementation of FastAPI routers, service functions, database access logic, and frontend integration, while remaining explicitly pre-implementation and consistent with the established project architecture.
+This document provides a practical framework for the subsequent design and implementation of FastAPI routers, service functions, database access logic, and frontend integration, and matches the implemented project structure.

@@ -5,7 +5,7 @@ import { listItems } from '../../api/services/itemsService';
 import { queryKeys } from '../../api/queryKeys';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { PAGINATION } from '../../constants/enums';
-import { ROUTES } from '../../routes/paths';
+import { ROUTES, reportNewPath } from '../../routes/paths';
 import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
@@ -55,12 +55,13 @@ export default function ItemSearchPage() {
         returnSearch={returnSearch}
         onClear={clearFilters}
         onPageChange={goToPage}
+        isAdmin={isAdmin}
       />
     </div>
   );
 }
 
-function Results({ query, search, returnSearch, onClear, onPageChange }) {
+function Results({ query, search, returnSearch, onClear, onPageChange, isAdmin }) {
   if (query.isPending) return <LoadingState label="Searching items..." />;
 
   if (query.isError) {
@@ -93,11 +94,18 @@ function Results({ query, search, returnSearch, onClear, onPageChange }) {
     return hasActiveFilters(search) ? (
       <EmptyState
         title="No items match your search"
-        message="Try a different keyword, or widen the category or building filter. New items are added as they are turned in."
+        message="Try a different keyword (room numbers work too), or widen the category, building or date filter. New items are added as they are turned in."
         action={
-          <button type="button" onClick={onClear} className={linkButton}>
-            Clear filters
-          </button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button type="button" onClick={onClear} className={linkButton}>
+              Clear filters
+            </button>
+            {!isAdmin && (
+              <Link to={reportNewPath('missing')} className={linkButton}>
+                Report a missing item
+              </Link>
+            )}
+          </div>
         }
       />
     ) : (

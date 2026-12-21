@@ -1,11 +1,12 @@
 """Catalog items, search and item lifecycle (implementation-plan.md Phases 7-8)."""
 
-import re
 import uuid
+from datetime import date
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core import audit
 from app.models.claim import Claim
 from app.models.claim_status_history import ClaimStatusHistory
 from app.models.enums import ClaimStatus, ItemStatus
@@ -14,8 +15,8 @@ from app.models.item_photo import ItemPhoto
 from app.models.user import User
 from app.schemas.common import Page
 from app.schemas.item import ItemAdminDetail, ItemAdminSummary, ItemCreate, ItemDetail, ItemStatusUpdate, ItemSummary, ItemUpdate
-from app.services import email as notifications, photos, storage
-from app.services.common import escape_like, is_admin, not_found, unprocessable, users_by_id, utcnow
+from app.services import authz, email as notifications, photos, privacy, storage
+from app.services.common import escape_like, is_admin, lock_row, not_found, unprocessable, users_by_id, utcnow
 
 _MANUAL_TRANSITIONS = {
     ItemStatus.ACTIVE: {ItemStatus.ARCHIVED},
@@ -43,18 +44,10 @@ def _pending_counts(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, i
     return dict(rows.all())
 
 
-_LONG_NUMBER = re.compile(r"\b\d{9,10}\b")
-
-
-def _mask(text: str | None) -> str | None:
-    return _LONG_NUMBER.sub("[hidden]", text) if text else text
-
-
 def _summary_data(item: Item, model, viewer: User | None = None) -> dict:
     data = {c: getattr(item, c) for c in model.model_fields if hasattr(item, c)}
-    if viewer is not None and item.is_sensitive and not is_admin(viewer):
-        for field in ("title", "description", "location_found_or_lost"):
-            data[field] = _mask(data.get(field))
+    if viewer is not None and not is_admin(viewer):
+        data.update({k: v for k, v in privacy.public_item_text(item).items() if k in data})
     return data
 
 
@@ -77,7 +70,7 @@ def visible_item(db: Session, viewer: User, item_id: uuid.UUID, *, lock: bool = 
     stmt = select(Item).where(Item.id == item_id, Item.deleted_at.is_(None))
     if lock:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
-    item = db.scalar(stmt)
+    item = lock_row(db, stmt) if lock else db.scalar(stmt)
     if item is None or (not is_admin(viewer) and item.item_status != ItemStatus.ACTIVE):
         raise not_found("item", item_id)
     return item
@@ -95,6 +88,8 @@ def search(
     sort: str,
     page: int,
     page_size: int,
+    found_from: date | None = None,
+    found_to: date | None = None,
 ) -> Page:
     stmt: Select = select(Item).where(Item.deleted_at.is_(None))
     admin = is_admin(viewer)
@@ -115,6 +110,7 @@ def search(
         text_match = or_(
             func.lower(Item.title).like(pattern, escape="\\"),
             func.lower(func.coalesce(Item.description, "")).like(pattern, escape="\\"),
+            func.lower(func.coalesce(Item.location_found_or_lost, "")).like(pattern, escape="\\"),
         )
         if not admin:
 
@@ -124,10 +120,24 @@ def search(
     if category:
         stmt = stmt.where(Item.category == category.lower())
     if location:
-        stmt = stmt.where(func.lower(func.coalesce(Item.location_found_or_lost, "")).like(f"%{escape_like(location.lower())}%", escape="\\"))
+        location_match = func.lower(func.coalesce(Item.location_found_or_lost, "")).like(f"%{escape_like(location.lower())}%", escape="\\")
+        if not admin:
+            # Same rule as `keyword`: free text of sensitive items is never searchable by students,
+            # so partial queries cannot be used to recover digits that are masked in responses.
+            # The excluded rows are also left out of `total`, so counts reveal nothing.
+            location_match = and_(Item.is_sensitive.is_(False), location_match)
+        stmt = stmt.where(location_match)
+    if found_from is not None:
+        stmt = stmt.where(Item.found_date >= found_from)
+    if found_to is not None:
+        stmt = stmt.where(Item.found_date <= found_to)
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = list(db.scalars(stmt.order_by(*_SORTS[sort], Item.id).offset((page - 1) * page_size).limit(page_size)))
+    order = _SORTS[sort]
+    if sort == "title" and not admin:
+        # Ordering by the raw title would leak the masked digits of sensitive items.
+        order = (case((Item.is_sensitive.is_(True), func.lower(Item.category)), else_=func.lower(Item.title)).asc(),)
+    rows = list(db.scalars(stmt.order_by(*order, Item.id).offset((page - 1) * page_size).limit(page_size)))
     ids = [i.id for i in rows]
     primary = photos.primary_photos(db, [i.id for i in rows if not photos_hidden_for(viewer, i)])
     if admin:
@@ -150,6 +160,7 @@ def create(db: Session, admin: User, body: ItemCreate) -> Item:
     )
     db.add(item)
     db.commit()
+    audit.record("item_created", admin.id, "item", item.id, sensitive=item.is_sensitive)
     return item
 
 
@@ -160,6 +171,7 @@ def update(db: Session, admin: User, item_id: uuid.UUID, body: ItemUpdate) -> It
     if "category" in body.model_fields_set:
         item.is_sensitive = is_sensitive_category(item.category)
     db.commit()
+    audit.record("item_updated", admin.id, "item", item.id, fields=",".join(sorted(body.model_fields_set)))
     return item
 
 
@@ -192,6 +204,8 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
             select(Claim).where(Claim.item_id == item.id, Claim.claim_status.in_(affected)).with_for_update()
         )
     )
+    for claim in claims:  # nothing has been changed yet; refuse before touching any of them
+        authz.forbid_own_claim(admin, claim, action="item_status_change")
     for claim in claims:
         db.add(
             ClaimStatusHistory(
@@ -207,6 +221,7 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
         if new_claim_status == ClaimStatus.REJECTED:
             claim.reviewed_at, claim.reviewed_by_user_id, claim.review_note = now, admin.id, body.note or default_note
 
+    previous = item.item_status
     item.item_status = target
     if target == ItemStatus.ACTIVE:
         item.resolved_at = item.resolved_by_user_id = None
@@ -214,6 +229,10 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
         item.resolved_at = now
         item.resolved_by_user_id = admin.id
     db.commit()
+    audit.record(
+        "item_status_changed", admin.id, "item", item.id,
+        previous=previous, new=target, claims_updated=len(claims),
+    )
 
     claimants = users_by_id(db, (c.claimant_user_id for c in claims))
     build = {
@@ -221,12 +240,12 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
         ItemStatus.RESOLVED: notifications.handover_confirmed,
         ItemStatus.ACTIVE: notifications.approval_revoked,
     }[target]
-    emails = [build(claimants[c.claimant_user_id].email, item.title) for c in claims if c.claimant_user_id in claimants]
+    emails = [build(claimants[c.claimant_user_id].email, privacy.display_title(item)) for c in claims if c.claimant_user_id in claimants]
     return item, emails
 
 
 def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None) -> ItemPhoto:
-    with photos.s3_compensation() as uploaded:
+    with photos.storage_compensation() as uploaded:
         item = visible_item(db, admin, item_id, lock=True)
         photo = photos.add_photo(db, image, uploaded, item=item, make_primary=make_primary)
         db.commit()

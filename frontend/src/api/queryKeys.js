@@ -2,6 +2,9 @@
 
 export const queryKeys = {
   currentUser: ['auth', 'me'],
+  admin: {
+    administrators: ['admin', 'administrators'],
+  },
   users: {
     all: ['users'],
     me: ['users', 'me'],
@@ -29,6 +32,10 @@ export const queryKeys = {
   messages: {
     all: ['messages'],
     thread: (claimId) => ['messages', claimId],
+  },
+  pin: {
+    all: ['pin'],
+    claim: (claimId) => ['pin', claimId],
   },
   qr: {
     all: ['qr'],

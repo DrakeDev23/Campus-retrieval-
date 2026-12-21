@@ -12,7 +12,7 @@ FastAPI REST API]
     API --> ORM[SQLAlchemy ORM]
     ORM --> DB[(PostgreSQL
 Neon)]
-    API --> S3[(AWS S3
+    API --> S3[(Supabase Storage
 Item Photo Storage)]
     API --> CLERK[Clerk
 Authentication]
@@ -26,15 +26,15 @@ Email Service]
 
 The Item Finder / Campus Lost-and-Found Retrieval System is a proposed web-based platform for managing lost and found item records within a campus environment. The system supports the full item recovery workflow, from the initial report of a missing or found item to item matching, claim submission, verification, and communication. Students report missing or found belongings, search the item catalog, submit claims, and receive notifications. Administrators review reports, verify claims, manage item listings, and confirm claim outcomes. In the MVP, notifications are delivered by email via Resend; an in-app notification inbox is a post-MVP enhancement.
 
-The system is designed as a layered client-server architecture in which the frontend interacts with a centralized backend through HTTP/REST APIs. The backend validates requests, enforces authorization, coordinates business logic, and persists records in PostgreSQL. Item photos are stored in AWS S3, and external services provide identity management and email delivery. This design separates concerns across the user interface, application logic, persistence layer, and external dependencies, which improves maintainability and supports future extension.
+The system is designed as a layered client-server architecture in which the frontend interacts with a centralized backend through HTTP/REST APIs. The backend validates requests, enforces authorization, coordinates business logic, and persists records in PostgreSQL. Item photos are stored in Supabase Storage, and external services provide identity management and email delivery. This design separates concerns across the user interface, application logic, persistence layer, and external dependencies, which improves maintainability and supports future extension.
 
-This document presents the proposed architecture as a pre-implementation specification. It describes the intended design and clarifies the responsibilities of each component without claiming that the final implementation has already been completed.
+This document describes the architecture of the MVP, which is implemented in `backend/` (FastAPI) and `frontend/` (React). Phase 2 items are listed in `api-design.md` section 17.2.
 
 ---
 
 ## 2. Architectural Style and Design Rationale
 
-The system follows a layered client-server architecture. The presentation layer is implemented in ReactJS and provides student and administrator interfaces. The application layer is implemented in FastAPI and contains the business logic, request validation, authentication coordination, authorization checks, and module orchestration. The data layer comprises PostgreSQL for structured application records and AWS S3 for item image files. External services include Clerk for authentication and Resend for email notifications.
+The system follows a layered client-server architecture. The presentation layer is implemented in ReactJS and provides student and administrator interfaces. The application layer is implemented in FastAPI and contains the business logic, request validation, authentication coordination, authorization checks, and module orchestration. The data layer comprises PostgreSQL for structured application records and Supabase Storage for item image files. External services include Clerk for authentication and Resend for email notifications.
 
 This architecture is suitable for the system because it separates responsibilities into clearly defined layers:
 
@@ -70,7 +70,7 @@ The presentation layer uses:
 - TanStack Query for server state management
 - React Router DOM for navigation and routing
 
-The frontend includes separate student and administrator interfaces. It communicates with the backend through HTTP/REST requests. The frontend does not directly access PostgreSQL or AWS S3. Instead, it sends requests to the FastAPI application, receives structured responses, and renders the relevant user interface state.
+The frontend includes separate student and administrator interfaces. It communicates with the backend through HTTP/REST requests. The frontend does not directly access PostgreSQL or Supabase Storage. Instead, it sends requests to the FastAPI application, receives structured responses, and renders the relevant user interface state.
 
 This layer is responsible for user navigation, form handling, result display, and user experience. It is intentionally thin with respect to business logic, which remains centralized in the backend layer.
 
@@ -101,9 +101,9 @@ This layer validates all incoming requests, enforces authentication and authoriz
 The data layer consists of the following components:
 
 - PostgreSQL (hosted on Neon) for structured application records
-- AWS S3 for item photo storage
+- Supabase Storage for item photo storage
 
-PostgreSQL stores application records such as user profile references, item records, item reports, claim records, claim messages, and status transitions. AWS S3 stores image files uploaded by users and provides a scalable object-storage layer for media content. The database stores references to object locations or object metadata, while the actual media file remains in S3. Photo metadata in PostgreSQL (`item_photos`) associates initially with a user-submitted report (`report_id`) and atomically transfers its association to the canonical item (`item_id`) upon administrator approval without re-uploading the S3 object. To preserve media privacy and avoid public bucket exposure, client-side photo retrieval is served via short-lived AWS S3 Presigned GET URLs generated by the FastAPI backend.
+PostgreSQL stores application records such as user profile references, item records, item reports, claim records, claim messages, and status transitions. Supabase Storage stores image files uploaded by users and provides a scalable object-storage layer for media content. The database stores references to object locations or object metadata, while the actual media file remains in S3. Photo metadata in PostgreSQL (`item_photos`) associates initially with a user-submitted report (`report_id`) and atomically transfers its association to the canonical item (`item_id`) upon administrator approval without re-uploading the storage object. To preserve media privacy and avoid public bucket exposure, client-side photo retrieval is served via short-lived Supabase Storage signed URLs generated by the FastAPI backend.
 
 The architecture defines the following core logical entities:
 
@@ -123,9 +123,9 @@ The external services in the proposed architecture are:
 
 - Clerk: user authentication and identity management
 - Resend: email delivery service
-- AWS S3: object storage for uploaded item photos
+- Supabase Storage: object storage for uploaded item photos
 
-Clerk provides the identity layer and issues authentication tokens that the frontend includes in each request. Resend sends system notifications such as claim status updates and item-related notices. AWS S3 stores uploaded image files that are referenced by item records stored in PostgreSQL.
+Clerk provides the identity layer and issues authentication tokens that the frontend includes in each request. Resend sends system notifications such as claim status updates and item-related notices. Supabase Storage stores uploaded image files that are referenced by item records stored in PostgreSQL.
 
 ---
 
@@ -143,11 +143,11 @@ Clerk provides the identity layer and issues authentication tokens that the fron
 
 ### 4.1 Found and Missing Item Reporting
 
-The Found and Missing Item Reporting module is responsible for submitting item reports. It accepts user-submitted descriptions of a found item or a missing item, ingests optional uploaded photographs via AWS S3, and creates a report in `item_reports` with photo metadata linked via `report_id`. This module is distinct from Item Management, which maintains and updates canonical item records (`items`) after an administrator accepts and processes a report.
+The Found and Missing Item Reporting module is responsible for submitting item reports. It accepts user-submitted descriptions of a found item or a missing item, ingests optional uploaded photographs via Supabase Storage, and creates a report in `item_reports` with photo metadata linked via `report_id`. This module is distinct from Item Management, which maintains and updates canonical item records (`items`) after an administrator accepts and processes a report.
 
 - Inputs: user identity, report type (`found` or `missing`), item description, item location, item date, and optional images
 - Outputs: submitted report, report status, attached photo metadata
-- Dependencies: authentication, validation, PostgreSQL, AWS S3
+- Dependencies: authentication, validation, PostgreSQL, Supabase Storage
 - Authorized user roles: Students and Administrators
 - Workflow Rules:
   - An approved `found` item report triggers the creation of a canonical `items` record, updates the report status to `approved`, and atomically transfers photo associations to the newly created item record.
@@ -159,7 +159,7 @@ The Item Management module maintains canonical item records and their lifecycle 
 
 - Inputs: item metadata, admin actions, status updates, photo references
 - Outputs: canonical item records, item state changes, item history, photo associations
-- Dependencies: PostgreSQL, S3 metadata references, authorization service
+- Dependencies: PostgreSQL, storage metadata references, authorization service
 - Authorized user roles: Students (view approved active items), Administrators (full CRUD and status management)
 
 ### 4.3 Search and Filtering
@@ -207,7 +207,7 @@ The Email Notification module coordinates outgoing email notifications via Resen
 ### 4.7 QR Code Generation (Redemption Deferred)
 
 The QR Code Generation module generates non-sensitive QR-based references for verified claim workflows.
-- Scope boundary: In the initial MVP, physical item handover is confirmed directly by an administrator through the administrative interface. Full QR-code scanning and automated cryptographic redemption (`POST /api/v1/claims/redeem`) are explicitly **deferred** from the initial MVP release.
+- Scope boundary: automated QR scanning and cryptographic redemption (`POST /api/v1/claims/redeem`) remain **deferred**. Physical handover is recorded by an administrator in the administrative interface, by entering the claimant's pickup PIN (`POST /api/v1/claims/{claim_id}/pickup-pin/verify`, see `api-design.md` section 19) or by manual confirmation through `PATCH /api/v1/items/{item_id}/status`.
 - The generated QR code serves as an informational reference card for the student. Possession of a QR code alone does not establish ownership; physical verification of student identity by an administrator remains mandatory.
 
 - Inputs: verified claim reference, validation context
@@ -229,7 +229,7 @@ The QR Code Generation module generates non-sensitive QR-based references for ve
 | Clerk | External Service | Identity authentication and session management | Centralizes login, identity verification, and secure session handling |
 | SQLAlchemy ORM | Application/Data Integration | ORM-based database interaction | Supports cleaner Python object mapping for PostgreSQL access |
 | PostgreSQL (Neon) | Data | Structured relational persistence | Provides robust data storage for records and relationships |
-| AWS S3 | Data/Storage | Item photo storage | Provides scalable object storage for uploaded image files |
+| Supabase Storage | Data/Storage | Item photo storage | Provides scalable object storage for uploaded image files |
 | Resend | External Service | Email delivery | Enables externalized, reliable email notification delivery |
 | Docker | Development/Deployment | Containerization of the backend and frontend | Gives every developer and environment the same runtime; the non-container fallback is Python `venv` for the backend and `npm` for the frontend |
 | Docker Compose | Development/Deployment | Multi-container local orchestration | Starts the backend and frontend together with one command and shared `.env` configuration |
@@ -260,7 +260,7 @@ sequenceDiagram
 
 This flow describes the authentication process. The frontend receives a valid Clerk session token, passes it to the backend in the HTTP Authorization header, and the FastAPI backend verifies the token before creating or retrieving the associated application user profile. Authentication confirms identity, but authorization remains a separate backend responsibility.
 
-Administrator role assignment is handled through a secure backend bootstrap or database seeding mechanism using an environment configuration whitelist (e.g., `INITIAL_ADMIN_EMAIL`), never by trusting user-editable frontend payloads or public Clerk metadata.
+Administrator role assignment is handled through an administrator invitation (created on the Administrators page, or for the first administrator with `python -m app.cli create-admin --email <email>`), never by trusting user-editable frontend payloads or public Clerk metadata.
 
 ### 6.2 Found-Item Reporting with Photo Upload and Item Approval Transfer
 
@@ -269,14 +269,14 @@ sequenceDiagram
     actor Student
     participant Frontend as React Frontend
     participant Backend as FastAPI Backend
-    participant S3 as AWS S3
+    participant S3 as Supabase Storage
     participant DB as PostgreSQL
     actor Admin as Administrator
 
     Student->>Frontend: Submit found-item form with image
     Frontend->>Backend: POST /api/v1/reports (multipart with photo)
     Backend->>Backend: Authenticate user & validate image (type, size, magic bytes)
-    Backend->>S3: Upload image file to S3
+    Backend->>S3: Upload image file to the private bucket
     S3-->>Backend: Return s3_object_key
     Backend->>DB: Store item_report and item_photos (report_id = report.id, item_id = NULL)
     Backend-->>Frontend: Return 201 Created with report & photo details
@@ -293,7 +293,7 @@ sequenceDiagram
     Backend-->>Frontend: Return 200 OK (report approved, item active)
 ```
 
-This flow reflects the two-stage photo ingestion and association model. When a report is initially submitted, the photo is stored in S3 and its metadata is saved in PostgreSQL linked to `item_reports` (`report_id`). When an administrator approves the report, a single atomic database transaction creates the canonical `items` record, updates the `item_photos` foreign key from `report_id` to `item_id`, and backlinks the report. The original S3 object key remains unchanged—no costly or redundant re-upload occurs. Client image rendering uses secure, short-lived AWS S3 Presigned GET URLs generated on-demand by the backend.
+This flow reflects the two-stage photo ingestion and association model. When a report is initially submitted, the photo is stored in Supabase Storage and its metadata is saved in PostgreSQL linked to `item_reports` (`report_id`). When an administrator approves the report, a single atomic database transaction creates the canonical `items` record, updates the `item_photos` foreign key from `report_id` to `item_id`, and backlinks the report. The original storage object key remains unchanged—no costly or redundant re-upload occurs. Client image rendering uses secure, short-lived Supabase Storage signed URLs generated on-demand by the backend.
 
 ### 6.3 Searching and Filtering Items
 
@@ -428,7 +428,7 @@ The QR code feature generates a non-sensitive reference for students whose claim
 - Security Constraint: Possession of a QR code alone does not constitute proof of ownership; staff must verify student identity against the claim record.
 - The backend verifies that the claim state is `approved` and that the requester is the authorized claimant or an administrator before generating the reference.
 - The reference does not expose raw database primary keys or sensitive user data.
-- Full automated QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP; physical handover is confirmed by administrators directly in the web portal.
+- Full automated QR redemption (`POST /api/v1/claims/redeem`) is deferred. Handover is confirmed by administrators in the web portal with the claimant's pickup PIN (verified on the backend: hashed, 5 attempts, 30-second lockout, single use) or manually.
 
 ---
 
@@ -455,7 +455,7 @@ Role-based access control is required to distinguish between student and adminis
 - Administrators review reports, create/manage canonical items, review all claims, manage item statuses, and conduct moderation operations.
 
 **Administrator Provisioning:**
-Initial administrator accounts are provisioned exclusively through a controlled backend bootstrap or database seeding process using an environment variable whitelist (e.g., `INITIAL_ADMIN_EMAIL`), or direct database administration in PostgreSQL. The backend never trusts client-supplied role claims, frontend state, or user-editable Clerk public metadata to assign administrative privileges, preventing unauthorized privilege escalation.
+Administrator accounts are provisioned exclusively through an administrator invitation (created on the Administrators page, or for the first administrator with `python -m app.cli create-admin --email <email>`), or direct database administration in PostgreSQL. The backend never trusts client-supplied role claims, frontend state, or user-editable Clerk public metadata to assign administrative privileges, preventing unauthorized privilege escalation.
 
 ### 7.3 Resource Ownership and BOLA / IDOR Prevention
 
@@ -473,16 +473,16 @@ The backend also validates request context before writing to the database or ext
 
 ### 7.5 Image Upload Validation and Private Media Delivery
 
-The backend-mediated image upload flow validates uploaded files before they are stored in AWS S3:
+The backend-mediated image upload flow validates uploaded files before they are stored in Supabase Storage:
 - Allowed MIME types: `image/jpeg`, `image/png`, `image/webp`.
 - Maximum file size: enforced at 5 MB.
 - Magic byte content inspection to verify binary file headers match declared MIME types.
-- Sanitized, unpredictable S3 object keys (e.g., `reports/{report_id}/{uuid}.jpg`).
-- **Private S3 Storage & Delivery:** S3 buckets remain strictly private. Client-side image rendering is handled via short-lived AWS S3 Presigned GET URLs (e.g., 15-minute expiration) generated by the FastAPI backend for authorized callers, avoiding public bucket exposure.
+- Sanitized, unpredictable storage object keys (e.g., `reports/{report_id}/{uuid}.jpg`).
+- **Private Storage & Delivery:** The storage bucket remains strictly private. Client-side image rendering is handled via short-lived Supabase Storage signed URLs (e.g., 15-minute expiration) generated by the FastAPI backend for authorized callers, avoiding public bucket exposure.
 
 ### 7.6 Secure Communications and Secret Management
 
-All requests between the frontend and backend use HTTPS. All API credentials, secret keys, and service tokens are stored using environment variables or a secret-management mechanism rather than hardcoded in source code. This includes Clerk configuration values, Resend keys, AWS credentials, and database connection details.
+All requests between the frontend and backend use HTTPS. All API credentials, secret keys, and service tokens are stored using environment variables or a secret-management mechanism rather than hardcoded in source code. This includes Clerk configuration values, Resend keys, Supabase service role key, and database connection details.
 
 The backend avoids exposing internal service credentials to the frontend or storing them in client-side code.
 
@@ -516,7 +516,7 @@ The architecture supports scalability through modular responsibilities and separ
 
 ### 8.2 Maintainability
 
-The architecture supports maintainability because each layer has a clear responsibility. FastAPI contains the core application logic, PostgreSQL manages structured records, AWS S3 manages file storage, and external services handle identity and email. This separation reduces duplication and simplifies debugging and future enhancements.
+The architecture supports maintainability because each layer has a clear responsibility. FastAPI contains the core application logic, PostgreSQL manages structured records, Supabase Storage manages file storage, and external services handle identity and email. This separation reduces duplication and simplifies debugging and future enhancements.
 
 ### 8.3 Performance
 
@@ -554,6 +554,6 @@ These practices improve responsiveness while preserving the system’s maintaina
 
 ## Conclusion
 
-The Item Finder / Campus Lost-and-Found Retrieval System is designed as a layered client-server application that separates user experience, backend business logic, database persistence, and external service integration. The architecture combines ReactJS, TanStack Query, FastAPI, SQLAlchemy, PostgreSQL, AWS S3, Clerk, and Resend to support the core workflow of item reporting, search, claim submission, verification, and communication.
+The Item Finder / Campus Lost-and-Found Retrieval System is designed as a layered client-server application that separates user experience, backend business logic, database persistence, and external service integration. The architecture combines ReactJS, TanStack Query, FastAPI, SQLAlchemy, PostgreSQL, Supabase Storage, Clerk, and Resend to support the core workflow of item reporting, search, claim submission, verification, and communication.
 
-This specification describes the proposed architecture as a pre-implementation design document. It clarifies the responsibilities of the presentation, application, data, and external service layers while emphasizing the importance of authentication, authorization, validation, and secure data handling. The architecture provides a solid foundation for the later stages of system implementation, but specific schema definitions, endpoint contracts, and detailed operational policies remain to be finalized during development.
+This specification describes the implemented architecture. It clarifies the responsibilities of the presentation, application, data, and external service layers while emphasizing the importance of authentication, authorization, validation, and secure data handling. Schema definitions and endpoint contracts are final for the MVP (`database-design.md`, `api-design.md`). Operational policies (backups, log retention, purge schedules) are deployment tasks.

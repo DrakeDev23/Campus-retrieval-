@@ -69,7 +69,7 @@ There is no mock API, mock sign-in, seeded data or dev toolbar in `src/`; they w
 
 - `VITE_USE_MOCKS` is set to anything but empty or `false` (the old mock switch),
 - a `VITE_*` variable is named like a secret (`SECRET`, `TOKEN`, `PASSWORD`, `API_KEY`, ...) or holds
-  a server secret value (`sk_live_`/`sk_test_`, Resend `re_...`, AWS `AKIA...`, a Postgres URL),
+  a server secret value (`sk_live_`/`sk_test_`, Resend `re_...`, AWS `AKIA...`, a Supabase `sb_secret_...` or `service_role` key, a Postgres URL),
 - production mode (`npm run build`) has no `pk_live_` Clerk key; staging mode
   (`npm run build:staging`) accepts `pk_test_`,
 - `VITE_API_BASE_URL` is neither a same-origin path nor `https://`.
@@ -135,8 +135,8 @@ Start the backend first (`backend/README.md`).
 `npm run test:e2e` starts two servers:
 
 - `backend/tests/e2e_app.py`: the real FastAPI app on a disposable PostgreSQL database
-  (`E2E_DATABASE_URL`, migrated with Alembic and wiped before each test). Only Clerk and S3 are
-  replaced: `Bearer test:<id>` is accepted for three fixture accounts, and S3 is moto. Emails are
+  (`E2E_DATABASE_URL`, migrated with Alembic and wiped before each test). Only Clerk and Supabase are
+  replaced: `Bearer test:<id>` is accepted for three fixture accounts, and Supabase Storage is an in-memory fake. Emails are
   recorded, not sent. It refuses to start with `ENVIRONMENT=staging` or `production` and is not
   in the backend runtime image.
 - a `vite build --mode e2e` of this app, served by `vite preview`. In that mode only,
@@ -166,8 +166,14 @@ docker run -p 8080:8080 -e API_UPSTREAM=http://api:8000 campus-web
 - `API_UPSTREAM`: where nginx proxies `/api/`. The browser calls the API on the same origin, so
   no CORS preflight is needed, but `BACKEND_CORS_ORIGINS` must still list the site origin
   because it is also the allow-list for the Clerk token's `azp` claim.
-- `CONTENT_SECURITY_POLICY`: optional header value. It is empty by default because it depends
-  on your Clerk Frontend API host and S3 bucket host; set it once those are known.
+- `CONTENT_SECURITY_POLICY`: enforced header value, empty by default because the right policy
+  depends on your Clerk Frontend API host (a custom domain such as `clerk.example.edu` in
+  production) and Supabase project host (`https://<project-ref>.supabase.co`, where signed photo URLs point; the default report-only policy allows `https://*.supabase.co` for images).
+- `CONTENT_SECURITY_POLICY_REPORT_ONLY`: the image ships a default policy in **report-only**
+  mode. Browsers log violations in the console and block nothing. It has not been checked
+  against a live Clerk instance. To enforce: open the deployed site with the console open, add
+  your Clerk and Supabase hosts to the policy until no violations remain, then set the result as
+  `CONTENT_SECURITY_POLICY`. Until then the site has no enforced CSP.
 - nginx sets `X-Forwarded-For` to the connecting address. If a load balancer sits in front,
   configure `set_real_ip_from` for it.
 - `/healthz` is the container health check. `index.html` is served `no-cache`; `/assets/*` is

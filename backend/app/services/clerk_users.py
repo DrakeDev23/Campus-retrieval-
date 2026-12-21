@@ -89,3 +89,47 @@ def delete_clerk_user(clerk_user_id: str) -> bool:
     logger.error("Clerk identity deletion failed: Clerk API returned %s", response.status_code)
     return False
 
+
+
+@dataclass(frozen=True)
+class ClerkInvitation:
+    """`clerk_invitation_id` is None when Clerk already has a user with that address: nothing was
+    e-mailed and the person simply signs in."""
+
+    clerk_invitation_id: str | None
+    email_sent: bool
+
+
+def create_invitation(email: str, redirect_url: str) -> ClerkInvitation:
+    """Ask Clerk to e-mail a sign-up link for `email` (Backend API `POST /invitations`). The link
+    carries a `__clerk_ticket` that the invite page turns into an account with a verified address.
+    Raises ClerkUnavailable if Clerk cannot be reached or refuses (plan, key or rate limit)."""
+    if not settings.CLERK_SECRET_KEY:
+        raise ClerkUnavailable("CLERK_SECRET_KEY is not set")
+    url = f"{settings.CLERK_API_URL.rstrip('/')}/invitations"
+    body = {"email_address": email, "notify": True, "ignore_existing": False}
+    if redirect_url:
+        body["redirect_url"] = redirect_url
+    try:
+        response = httpx.post(url, json=body, headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"}, timeout=10)
+    except httpx.HTTPError as exc:
+        raise ClerkUnavailable(f"request failed: {type(exc).__name__}") from exc
+    if response.status_code == 200:
+        return ClerkInvitation(str(response.json().get("id") or "") or None, True)
+    codes = {e.get("code") for e in (response.json().get("errors") or [])} if response.status_code == 422 else set()
+    if codes & {"duplicate_record", "form_identifier_exists", "invitation_already_exists"}:
+        return ClerkInvitation(None, False)
+    raise ClerkUnavailable(f"Clerk API returned {response.status_code}")
+
+
+def revoke_invitation(clerk_invitation_id: str) -> bool:
+    """Best effort: returns whether Clerk confirmed the revocation. Never raises."""
+    if not settings.CLERK_SECRET_KEY or not clerk_invitation_id:
+        return False
+    url = f"{settings.CLERK_API_URL.rstrip('/')}/invitations/{clerk_invitation_id}/revoke"
+    try:
+        response = httpx.post(url, headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"}, timeout=10)
+    except httpx.HTTPError as exc:
+        logger.error("Clerk invitation revoke failed: %s", type(exc).__name__)
+        return False
+    return response.status_code in (200, 204, 404)

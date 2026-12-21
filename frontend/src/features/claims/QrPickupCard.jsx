@@ -115,7 +115,7 @@ function Card({ card }) {
         <ul className="mt-1.5 list-disc pl-5 space-y-1 text-xs sm:text-sm text-slate-700">
           <li>Go to the Campus Security / Lost &amp; Found Desk during office hours.</li>
           <li>Bring your valid Student ID card for in-person verification.</li>
-          <li>Show this QR code or reference number to staff to complete handover.</li>
+          <li>Tell staff your 6-digit pickup PIN (generate it in the Pickup PIN section). This QR code and reference only identify your claim; they do not release the item.</li>
         </ul>
       </div>
     </div>

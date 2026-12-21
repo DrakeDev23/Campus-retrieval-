@@ -1,8 +1,37 @@
+import base64
+import json
+import re
 from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_QR_SECRET = "dev-only-change-me"
+_DEFAULT_PIN_SECRET = "dev-only-pin-secret-change-me"
+_KEY_ID = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+_BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}$")
+
+
+def service_role_key_problem(key: str) -> str | None:
+    """Why `key` cannot be a Supabase service role (secret) key, or None. Never echoes the value.
+
+    Accepts the new `sb_secret_...` keys and legacy JWT keys whose role claim is `service_role`. A publishable or
+    anon key is rejected: it would make every upload fail, and a mix-up with the key shipped to browsers is the
+    classic way a service role key ends up public."""
+    if not key or key.startswith("<") or "your-" in key:
+        return "must be set to the project's service role (secret) key"
+    if key.startswith("sb_publishable_"):
+        return "is a publishable key; use the secret key (sb_secret_...) or the legacy service_role key"
+    if key.startswith("sb_secret_"):
+        return None
+    parts = key.split(".")
+    if len(parts) == 3 and key.startswith("eyJ"):
+        try:
+            payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        except (ValueError, json.JSONDecodeError):
+            return "is not a valid Supabase key"
+        return None if payload.get("role") == "service_role" else "is not a service_role key (the role claim is not service_role)"
+    return "is not a Supabase secret key (expected sb_secret_... or a legacy service_role JWT)"
+
 _DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/campus_retrieval"
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", ""}  # noqa: S104 (deny-list, not a bind address)
 _PLACEHOLDER_EMAIL_DOMAINS = {"example.edu", "example.com", "example.org", "example.test", "localhost"}
@@ -24,6 +53,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = _DEFAULT_DATABASE_URL
 
     DB_CONNECT_TIMEOUT_SECONDS: int = 5
+    LOCK_TIMEOUT_SECONDS: float = 10.0  # max wait for an item row lock (claim review, status change)
 
     READINESS_TIMEOUT_SECONDS: float = 3.0
 
@@ -33,21 +63,33 @@ class Settings(BaseSettings):
     CLERK_JWKS_CACHE_TTL_SECONDS: int = 3600
     CLERK_API_URL: str = "https://api.clerk.com/v1"
 
-    INITIAL_ADMIN_EMAIL: str = ""
+    FRONTEND_BASE_URL: str = ""  # where invitation links point; empty = first BACKEND_CORS_ORIGINS entry
+    ADMIN_INVITE_TTL_DAYS: int = 14
 
-    AWS_S3_BUCKET: str = "campus-lost-and-found"
-    AWS_REGION: str = "us-east-1"
-    AWS_ACCESS_KEY_ID: str = ""
-    AWS_SECRET_ACCESS_KEY: str = ""
-    AWS_S3_ENDPOINT_URL: str = ""
+    # Photo storage: one PRIVATE Supabase Storage bucket, reached only by this backend. The service role key
+    # bypasses Row Level Security and has full access to the project's storage, so it must stay on the server:
+    # never in the frontend, never in a VITE_* variable, never in logs.
+    SUPABASE_URL: str = ""  # https://<project-ref>.supabase.co
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "campus-lost-and-found"
+    SUPABASE_STORAGE_TIMEOUT_SECONDS: float = 10.0
     PRESIGNED_URL_TTL_SECONDS: int = 900
     MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
+    MAX_IMAGE_PIXELS: int = 40_000_000  # decoded size cap against decompression bombs
 
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "Campus Lost & Found <no-reply@example.edu>"
 
     QR_SIGNING_SECRET: str = _DEFAULT_QR_SECRET
     QR_REFERENCE_TTL_HOURS: int = 72
+    PICKUP_PIN_TTL_HOURS: int = 72  # how long an issued pickup PIN stays valid
+    # Keyed hashing of pickup PINs (separate from QR_SIGNING_SECRET). Each stored hash records the id of the
+    # key that made it, so the secret can be rotated: put the old ones in PICKUP_PIN_PREVIOUS_SECRETS as
+    # "id=secret,id=secret" until every PIN issued under them has expired (PICKUP_PIN_TTL_HOURS).
+    PICKUP_PIN_SECRET: str = _DEFAULT_PIN_SECRET
+    PICKUP_PIN_SECRET_ID: str = "1"
+    PICKUP_PIN_PREVIOUS_SECRETS: str = ""
+    PICKUP_PIN_ATTEMPT_RETENTION_DAYS: int = 90  # non-success rows older than this are purged by app.maintenance
 
 
 
@@ -76,6 +118,10 @@ class Settings(BaseSettings):
     )
 
     @property
+    def frontend_base_url(self) -> str:
+        return (self.FRONTEND_BASE_URL or (self.BACKEND_CORS_ORIGINS[0] if self.BACKEND_CORS_ORIGINS else "")).rstrip("/")
+
+    @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() in {"production", "prod"}
 
@@ -83,6 +129,17 @@ class Settings(BaseSettings):
     def is_deployed(self) -> bool:
         """Staging and production: strict configuration, no API docs."""
         return self.is_production or self.ENVIRONMENT.lower() == "staging"
+
+    @property
+    def pickup_pin_keys(self) -> dict[str, str]:
+        """Key id -> secret for PIN hashing. The current key comes first; malformed previous entries are skipped
+        here and reported by production_problems()."""
+        keys = {self.PICKUP_PIN_SECRET_ID: self.PICKUP_PIN_SECRET}
+        for entry in filter(None, (e.strip() for e in self.PICKUP_PIN_PREVIOUS_SECRETS.split(","))):
+            key_id, _, secret = entry.partition("=")
+            if _KEY_ID.match(key_id) and secret and key_id not in keys:
+                keys[key_id] = secret
+        return keys
 
     def production_problems(self) -> list[str]:
         """Unsafe settings for a staging or production deployment. Empty list means acceptable.
@@ -95,6 +152,21 @@ class Settings(BaseSettings):
         if self.QR_SIGNING_SECRET in {"", _DEFAULT_QR_SECRET} or len(self.QR_SIGNING_SECRET) < 32:
             problems.append("QR_SIGNING_SECRET must be a random value of at least 32 characters (not the default)")
 
+        if self.PICKUP_PIN_SECRET in {"", _DEFAULT_PIN_SECRET} or len(self.PICKUP_PIN_SECRET) < 32:
+            problems.append("PICKUP_PIN_SECRET must be a random value of at least 32 characters (not the default)")
+        elif self.PICKUP_PIN_SECRET == self.QR_SIGNING_SECRET:
+            problems.append("PICKUP_PIN_SECRET must differ from QR_SIGNING_SECRET")
+        if not _KEY_ID.match(self.PICKUP_PIN_SECRET_ID):
+            problems.append("PICKUP_PIN_SECRET_ID must be 1 to 32 letters, digits, '.', '_' or '-'")
+        seen = {self.PICKUP_PIN_SECRET_ID}
+        for entry in filter(None, (e.strip() for e in self.PICKUP_PIN_PREVIOUS_SECRETS.split(","))):
+            key_id, _, secret = entry.partition("=")
+            if not _KEY_ID.match(key_id) or len(secret) < 32 or key_id in seen or secret == self.PICKUP_PIN_SECRET:
+                problems.append("PICKUP_PIN_PREVIOUS_SECRETS entries must be id=secret with a new id and a secret of at least 32 characters")
+                break
+            seen.add(key_id)
+        if self.PICKUP_PIN_ATTEMPT_RETENTION_DAYS < 1:
+            problems.append("PICKUP_PIN_ATTEMPT_RETENTION_DAYS must be at least 1")
 
         if not self.CLERK_JWKS_URL.startswith("https://"):
             problems.append("CLERK_JWKS_URL must be set to an https:// URL")
@@ -123,14 +195,16 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL uses the default postgres/postgres credentials")
 
 
-        if not self.AWS_S3_BUCKET or not self.AWS_REGION:
-            problems.append("AWS_S3_BUCKET and AWS_REGION must be set")
-        if bool(self.AWS_ACCESS_KEY_ID) != bool(self.AWS_SECRET_ACCESS_KEY):
-            problems.append("Set both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or neither (IAM role)")
-        if self.AWS_S3_ENDPOINT_URL:
-            endpoint = urlsplit(self.AWS_S3_ENDPOINT_URL)
-            if endpoint.scheme != "https" or (endpoint.hostname or "") in _LOCAL_HOSTS:
-                problems.append("AWS_S3_ENDPOINT_URL must be an https:// endpoint that is not localhost (or unset for AWS)")
+        supabase = urlsplit(self.SUPABASE_URL)
+        if supabase.scheme != "https" or not supabase.hostname or supabase.hostname in _LOCAL_HOSTS or supabase.hostname.endswith(".localhost"):
+            problems.append("SUPABASE_URL must be the https:// URL of your Supabase project (not localhost)")
+        elif supabase.path not in {"", "/"}:
+            problems.append("SUPABASE_URL must be the project origin only, without a path (the app adds /storage/v1)")
+        problem = service_role_key_problem(self.SUPABASE_SERVICE_ROLE_KEY)
+        if problem:
+            problems.append(f"SUPABASE_SERVICE_ROLE_KEY {problem}")
+        if not _BUCKET_NAME.match(self.SUPABASE_STORAGE_BUCKET):
+            problems.append("SUPABASE_STORAGE_BUCKET must be a valid bucket name (lowercase letters, digits, '-' or '_')")
         if not 60 <= self.PRESIGNED_URL_TTL_SECONDS <= 3600:
             problems.append("PRESIGNED_URL_TTL_SECONDS must be between 60 and 3600")
 

@@ -21,6 +21,8 @@ from app.models.claim import Claim
 from app.models.enums import ClaimStatus
 from app.models.item import Item
 from app.schemas.qr import QrReferenceResponse
+from app.services import privacy
+from app.models.user import User
 
 PREFIX = "CLF1"
 NOTICE = (
@@ -47,7 +49,7 @@ def signed_reference(claim_id: uuid.UUID, now: datetime | None = None) -> tuple[
     return f"{PREFIX}.{ref}.{exp}.{sig}", ref, expires_at
 
 
-def pickup_card(claim: Claim, item: Item) -> QrReferenceResponse:
+def pickup_card(claim: Claim, item: Item, viewer: User) -> QrReferenceResponse:
     """The caller has already checked that the viewer is the claimant or an administrator."""
     if claim.claim_status != ClaimStatus.APPROVED:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "A pickup reference is only available for approved claims.")
@@ -56,7 +58,7 @@ def pickup_card(claim: Claim, item: Item) -> QrReferenceResponse:
     return QrReferenceResponse(
         claim_id=claim.id,
         item_id=claim.item_id,
-        item_title=item.title,
+        item_title=privacy.display_title(item, viewer),
         qr_reference=token,
         pickup_reference=ref,
         notice=NOTICE,

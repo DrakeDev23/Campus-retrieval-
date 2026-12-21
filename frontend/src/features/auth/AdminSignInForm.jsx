@@ -1,0 +1,126 @@
+import React, { useState } from 'react';
+import { isClerkAPIResponseError } from '@clerk/clerk-react/errors';
+import { AlertBox } from './AuthLayout';
+import ForgotPasswordFlow from './ForgotPasswordFlow';
+import SignInCodeStep from './SignInCodeStep';
+import { readClerkErrors } from './clerkErrors';
+import { FormField, PasswordField, PrimaryButton } from './ui/FormField';
+import { ArrowRight, Lock, Mail } from './ui/icons';
+import { useClerkPasswordSignIn } from './useClerkPasswordSignIn';
+import { validateEmail, validatePassword } from './validation';
+
+// One message for every Clerk rejection (unknown email, wrong password, passwordless account,
+// ...), so this page cannot be used to find out which addresses have accounts.
+const REJECTED = 'The email or password is incorrect.';
+
+const validators = {
+  email: (v) => validateEmail(v.email),
+  password: (v) => validatePassword(v.password),
+};
+
+/**
+ * Email and password only. `onSubmitted` runs after Clerk accepted the credentials, so the page
+ * can start its own role check. `denied` is an error from that check (shown like any other).
+ */
+export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = '' }) {
+  const { isLoaded, submit, pending, verifyCode, resend, cancel } = useClerkPasswordSignIn();
+  const [forgot, setForgot] = useState(false);
+  const [values, setValues] = useState({ email: '', password: '' });
+  const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setValues((prev) => ({ ...prev, [name]: value }));
+    if (errors?.[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
+    setFormError('');
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const nextErrors = Object.fromEntries(Object.entries(validators).map(([k, fn]) => [k, fn(values)]));
+    setErrors(nextErrors);
+    setFormError('');
+    setNotice('');
+    if (Object.values(nextErrors).some(Boolean)) {
+      form.querySelector('[aria-invalid="true"]')?.focus();
+      return;
+    }
+    if (!isLoaded) return;
+
+    setLoading(true);
+    onSubmitting?.();
+    try {
+      const result = await submit({ identifier: values.email.trim(), password: values.password });
+      if (result.complete) {
+        onSubmitted?.();
+        return;
+      }
+      setNotice(result.notice);
+    } catch (err) {
+      setFormError(isClerkAPIResponseError(err) ? REJECTED : readClerkErrors(err).form);
+    }
+    setLoading(false);
+  };
+
+  const shownError = formError || denied;
+
+  if (forgot) return <ForgotPasswordFlow initialEmail={values.email.trim()} onBack={() => setForgot(false)} onDone={() => onSubmitted?.()} />;
+  if (pending) {
+    return <SignInCodeStep pending={pending} onVerify={verifyCode} onResend={resend} onBack={cancel} onComplete={() => onSubmitted?.()} />;
+  }
+
+  return (
+    <div>
+      <header className="mb-8">
+        <h2 className="text-2xl font-bold tracking-tight text-slate-900">Administrator sign in</h2>
+        <p className="mt-1.5 text-sm text-slate-500">For campus lost-and-found staff.</p>
+      </header>
+
+      {shownError && <AlertBox>{shownError}</AlertBox>}
+      {notice && <AlertBox tone="info">{notice}</AlertBox>}
+
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <FormField
+          label="Email address"
+          name="email"
+          type="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder="you@example.edu"
+          icon={Mail}
+          value={values.email}
+          onChange={handleChange}
+          error={errors?.email}
+        />
+        <PasswordField
+          label="Password"
+          name="password"
+          autoComplete="current-password"
+          placeholder="Enter your password"
+          icon={Lock}
+          value={values.password}
+          onChange={handleChange}
+          error={errors?.password}
+        />
+        <div className="-mt-2 text-right">
+          <button
+            type="button"
+            onClick={() => setForgot(true)}
+            className="rounded text-sm font-medium text-blue-700 underline-offset-4 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            Forgot password?
+          </button>
+        </div>
+        <PrimaryButton loading={loading || !isLoaded}>
+          Sign in
+          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+        </PrimaryButton>
+      </form>
+    </div>
+  );
+}

@@ -1,14 +1,16 @@
 import { apiClient } from '../index.js';
+import { foundFromDate } from '../../features/items/searchParams.js';
 
 const itemPath = (itemId) => `/items/${encodeURIComponent(itemId)}`;
 const photoPath = (itemId, photoId) => `${itemPath(itemId)}/photos/${encodeURIComponent(photoId)}`;
 
-export function listItems({ keyword, category, location, status, hasPendingClaims, sort, page, pageSize }, { signal } = {}) {
+export function listItems({ keyword, category, location, found, foundFrom, status, hasPendingClaims, sort, page, pageSize }, { signal } = {}) {
   return apiClient.get('/items', {
     query: {
       keyword,
       category,
       location,
+      found_from: foundFrom || foundFromDate(found),
       status,
       has_pending_claims: typeof hasPendingClaims === 'boolean' ? String(hasPendingClaims) : undefined,
       sort,

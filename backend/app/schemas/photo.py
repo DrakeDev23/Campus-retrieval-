@@ -4,7 +4,7 @@ from app.schemas.common import ORMModel, UtcDatetime
 
 
 class PhotoResponse(ORMModel):
-    """api-design.md §8.8. presigned_url is a 15-minute S3 GET URL."""
+    """api-design.md §8.8. presigned_url is a short-lived (15 minutes by default) signed Supabase Storage URL."""
 
     id: uuid.UUID
     item_id: uuid.UUID | None

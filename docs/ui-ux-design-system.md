@@ -16,7 +16,7 @@ Students arrive anxious (lost ID, laptop, keys) and often on a 375px phone betwe
 | **Low cognitive load under stress** | One primary CTA per viewport; status language is plain English; next-step copy sits next to every badge |
 | **Mobile-first students / high-efficiency staff** | Student flows stack to a single column at 375px; admin queues use split panes / side-by-side cards from `md` up |
 | **WCAG 2.1 AA** | Text ≥ 4.5:1; large text / UI chrome ≥ 3:1; focus rings always visible; status never color-only |
-| **MVP boundary** | Design only for `student` and `administrator`. Faculty, Classroom Sweep, Proxy Pickup, PIN redemption, and the 6-stage claim metaphor live in **§5 Phase 2 Concept** |
+| **MVP boundary** | Design only for `student` and `administrator`. Faculty, Classroom Sweep, Proxy Pickup, automated QR redemption, and the 6-stage claim metaphor live in **§5 Phase 2 Concept**. The pickup PIN is built (§3.4 and §4.3) |
 
 **Existing code anchors (do not invent a second visual system):**
 
@@ -424,7 +424,8 @@ Screenshot-friendly, high contrast (outdoor readability):
 | `pickup_reference` | Mono, tracking-widest, ≥ `text-3xl` |
 | Live countdown | Derive from `expires_at`; show `Valid for Hh Mm` and switch to **Pass expired on {date}** (`status.danger`) when past |
 | Desk | Location + hours (config/copy constant for MVP) |
-| Checklist | Informational only — **no PIN field, no redeem button** (architecture §9) |
+| Checklist | Tells the student to give staff the 6-digit pickup PIN. The QR and reference only identify the claim and never release the item; there is no scan-to-redeem |
+| Pickup PIN | `PickupPinCard` sits above this card: generate button, PIN shown once in large mono type (hidden when printing), notice when a PIN was replaced, handed-over state on a closed claim. The PIN lives only in component state, never in a query or mutation cache |
 | Notice | Existing amber notice from API `card.notice` |
 
 ---
@@ -477,9 +478,11 @@ Cards for items in `claimed`:
 - [ ] `pickup_reference` matches student’s card / screen  
 - [ ] Item description matches property in hand  
 
-Then one-click **Confirm physical handover** (`successButton`) → dialog → item `resolved`, claim `closed`.
+Primary path: the **PIN field** (`VerifyPinForm`, password-type numeric input, button `Verify PIN and hand over`). The student reads the 6-digit PIN out after the ID check. States: incorrect PIN with attempts left (rose alert), locked with a live seconds countdown (input and button disabled, then the server state is refetched), no PIN yet or expired (hint), success (page `Notice`, item resolved, claim closed). The button is disabled while the request runs, and the field is cleared after every failed try. The browser checks the format only.
 
-Copy must state QR is informational only (no scan-to-redeem in MVP).
+Fallback: **Confirm handover manually** (`successButton`) → dialog → item `resolved`, claim `closed`. Use it only when the PIN cannot be used.
+
+Copy must state QR is informational only (no scan-to-redeem).
 
 ### 4.4 Catalog & Photo Management — `/admin/items/new`, `/admin/items/:id`
 
@@ -505,7 +508,7 @@ Catalog tab table: title, status badge, pending claim count, updated, manage lin
 | **Department custody routing** | Custody location chip on admin queues | No `department` custody fields in MVP schema |
 | **Proxy Pickup** | Pass section “Authorize a representative” + dual-ID checklist on handover | No proxy metadata in MVP QR card |
 | **6-stage claim lifecycle** | Stage meter 1–6 | MVP uses enum `pending_review` / `approved` / `rejected` / `withdrawn` / `closed` |
-| **Automated QR redemption + PIN** | Scanner page, 6-digit counter PIN, lockout | MVP card is informational; staff confirm handover manually (`product-manager-specification.md` §9) |
+| **Automated QR redemption** | Scanner page that redeems a QR directly | The card is informational; handover uses the pickup PIN or manual confirmation (`product-manager-specification.md` §9) |
 
 When Phase 2 opens, extend tokens with a `faculty` brand accent **other than** status amber, and add components `StageMeter`, `BatchReportForm`, `ProxyPassPanel` rather than overloading MVP claim detail.
 
@@ -537,7 +540,7 @@ When Phase 2 opens, extend tokens with a `faculty` brand accent **other than** s
 | Catalog + PII | `features/items/Item{Filters,ResultCard,DetailPage,PhotoGallery}.jsx` |
 | Reports | `features/reports/*` |
 | Claims + QR + chat | `features/claims/{ClaimItemPage,ClaimDetailPage,ClaimTimeline,ClaimMessagesThread,QrPickupCard}.jsx` |
-| Admin | `features/admin/{ReportReviewQueue,AdminItemClaimsPage,HandoverQueue,ItemPhotoManager,CatalogPanel,AdminItemPage}.jsx` |
+| Admin | `features/admin/{ReportReviewQueue,AdminItemClaimsPage,HandoverQueue,VerifyPinForm,ItemPhotoManager,CatalogPanel,AdminItemPage}.jsx` |
 
 ---
 

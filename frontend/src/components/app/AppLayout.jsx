@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { ROUTES } from '../../routes/paths';
-import Brand from './Brand';
+import BrandLink from './BrandLink';
 import Sidebar from './Sidebar';
 import { Menu } from './icons';
 
@@ -117,9 +117,7 @@ export default function AppLayout() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Link to={ROUTES.appHome} className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-              <Brand />
-            </Link>
+            <BrandLink to={ROUTES.appHome} />
           </div>
         </header>
 
