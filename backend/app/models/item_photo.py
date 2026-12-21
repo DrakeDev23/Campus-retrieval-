@@ -13,7 +13,7 @@ _REPORT_PRIMARY_WHERE = text("is_primary = true AND report_id IS NOT NULL")
 
 
 class ItemPhoto(Base):
-    """S3 object metadata. Belongs to exactly one of a report or an item (database-design.md §5.7)."""
+    """Storage object metadata (`s3_object_key` is the key inside the private Supabase Storage bucket; the column keeps its original name). Belongs to exactly one of a report or an item (database-design.md §5.7)."""
 
     __tablename__ = "item_photos"
     __table_args__ = (

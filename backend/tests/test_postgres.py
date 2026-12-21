@@ -374,4 +374,316 @@ def test_upgrade_waits_for_the_migration_lock(engine):
     output = proc.communicate(timeout=120)[0]
     assert proc.returncode == 0, output
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0005"
+
+
+def test_pickup_pin_tables_and_constraints_exist(engine):
+    insp = inspect(engine)
+    indexes = {i["name"]: i for i in insp.get_indexes("pickup_pins")}
+    assert indexes["uq_pickup_pin_open_per_claim"]["unique"] and indexes["uq_pickup_pin_redeemed_per_claim"]["unique"]
+    assert "chk_pickup_pin_attempt_outcome" in {c["name"] for c in insp.get_check_constraints("pickup_pin_attempts")}
+
+
+def _pin_world(Session, world):
+    from app.services import pickup_pin as pins
+
+    admin = world["admins"][0]
+    claim = world["claims"][0]
+    with Session() as db:
+        claim_service.review(db, admin, claim.id, ClaimReview(decision="approved"))
+    with Session() as db:
+        pin = pins.issue(db, world["students"][0], claim.id).pin
+    return pins, admin, claim, pin
+
+
+def test_simultaneous_pin_redemptions_have_one_winner(Session, world):
+    pins, _admin, claim, pin = _pin_world(Session, world)
+    start, results = threading.Barrier(4), []
+
+    def run(admin):
+        start.wait()
+        with Session() as db:
+            try:
+                pins.verify(db, admin, claim.id, pin)
+                results.append(200)
+            except HTTPException as exc:
+                results.append(exc.status_code)
+
+    admins = [world["admins"][0], world["admins"][1]] * 2
+    threads = [threading.Thread(target=run, args=(a,)) for a in admins]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+    assert sorted(results) == [200, 409, 409, 409]
+    with Session() as db:
+        assert db.scalar(text("SELECT count(*) FROM pickup_pins WHERE redeemed_at IS NOT NULL")) == 1
+        assert db.scalar(text("SELECT count(*) FROM pickup_pin_attempts WHERE outcome = 'success'")) == 1
+        assert db.get(Item, world["item"].id).item_status == "resolved"
+
+
+def test_simultaneous_wrong_pins_cannot_exceed_the_attempt_limit(Session, world):
+    pins, _admin, claim, pin = _pin_world(Session, world)
+    bad = "000000" if pin != "000000" else "111111"
+    start, results = threading.Barrier(8), []
+
+    def run():
+        start.wait()
+        with Session() as db:
+            try:
+                pins.verify(db, world["admins"][0], claim.id, bad)
+            except HTTPException as exc:
+                results.append(exc.status_code)
+
+    threads = [threading.Thread(target=run) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    # Exactly five are evaluated (4 x 400, then the fifth locks); the other three hit the lock.
+    assert sorted(results) == [400] * 4 + [429] * 4
+
+
+# ---- pickup PIN: concurrency and migration (audit follow-up) ---------------------------------
+# These run only against a real PostgreSQL (the module skips without TEST_DATABASE_URL), and every
+# assertion is unconditional.
+
+def _run_threads(jobs, timeout=60):
+    """Run callables at the same instant. Returns their results; an exception is returned as the result."""
+    barrier, results = threading.Barrier(len(jobs)), [None] * len(jobs)
+
+    def wrap(index, job):
+        barrier.wait()
+        try:
+            results[index] = job()
+        except Exception as exc:  # noqa: BLE001 - the test inspects what was raised
+            results[index] = exc
+
+    threads = [threading.Thread(target=wrap, args=(i, job)) for i, job in enumerate(jobs)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=timeout)
+        assert not t.is_alive(), "worker thread hung (possible deadlock)"
+    return results
+
+
+def _pin_rows(Session, claim_id):
+    from app.models.pickup_pin import PickupPin
+
+    with Session() as db:
+        return list(db.scalars(select(PickupPin).where(PickupPin.claim_id == claim_id)))
+
+
+def test_simultaneous_pin_generation_leaves_exactly_one_valid_pin(Session, world):
+    pins, _admin, claim, _first = _pin_world(Session, world)
+    student = world["students"][0]
+
+    def issue():
+        with Session() as db:
+            return pins.issue(db, student, claim.id)
+
+    results = _run_threads([issue] * 8)
+    assert all(not isinstance(r, Exception) for r in results), results
+    rows = _pin_rows(Session, claim.id)
+    open_rows = [r for r in rows if r.superseded_at is None and r.redeemed_at is None]
+    assert len(rows) == 9 and len(open_rows) == 1  # the original PIN plus eight replacements, one still valid
+    valid = [r.pin for r in results if pins.check_pin(r.pin, open_rows[0].pin_hash)]
+    assert len(valid) == 1  # exactly one of the PINs handed out works; the other seven were replaced
+    assert sum(r.replaced_previous for r in results) == 8
+
+
+def test_pin_generation_racing_verification_never_leaves_a_half_state(Session, world):
+    pins, admin, claim, first = _pin_world(Session, world)
+    student = world["students"][0]
+
+    def verify_first():
+        with Session() as db:
+            return pins.verify(db, admin, claim.id, first)
+
+    def issue():
+        with Session() as db:
+            return pins.issue(db, student, claim.id)
+
+    results = _run_threads([verify_first, issue, issue, issue])
+    verify_result, issue_results = results[0], results[1:]
+    rows = _pin_rows(Session, claim.id)
+    redeemed = [r for r in rows if r.redeemed_at is not None]
+    open_rows = [r for r in rows if r.redeemed_at is None and r.superseded_at is None]
+    with Session() as db:
+        item_status, claim_status = db.get(Item, world["item"].id).item_status, db.get(Claim, claim.id).claim_status
+    for r in issue_results:  # only a clean 409 is acceptable besides success
+        assert not isinstance(r, Exception) or (isinstance(r, HTTPException) and r.status_code == 409), r
+    if not isinstance(verify_result, Exception):  # verification won: handover complete, no PIN left open
+        assert (item_status, claim_status) == ("resolved", "closed")
+        assert len(redeemed) == 1 and open_rows == []
+    else:  # an issue replaced the PIN first: the old PIN is wrong, nothing changed
+        assert isinstance(verify_result, HTTPException) and verify_result.status_code == 400
+        assert (item_status, claim_status) == ("claimed", "approved")
+        assert redeemed == [] and len(open_rows) == 1
+
+
+def test_pin_replacement_racing_wrong_attempts_keeps_the_attempt_budget(Session, world):
+    """Wrong attempts and replacements together can never grant more than five evaluated attempts."""
+    pins, admin, claim, first = _pin_world(Session, world)
+    student = world["students"][0]
+    bad = "000000" if first != "000000" else "111111"
+
+    def wrong():
+        with Session() as db:
+            try:
+                pins.verify(db, admin, claim.id, bad)
+            except HTTPException as exc:
+                return exc.status_code
+
+    def issue():
+        with Session() as db:
+            pins.issue(db, student, claim.id)
+            return "issued"
+
+    results = _run_threads([wrong] * 6 + [issue] * 2)
+    codes = [r for r in results if isinstance(r, int)]
+    assert all(not isinstance(r, Exception) for r in results), results
+    assert codes.count(429) >= 1  # the sixth wrong attempt cannot have been evaluated as a fresh one
+    with Session() as db:
+        evaluated = db.scalar(text("SELECT count(*) FROM pickup_pin_attempts WHERE outcome = 'invalid_pin'"))
+    assert evaluated <= 5
+
+
+def test_a_pin_must_belong_to_the_claims_own_item(Session, world):
+    from app.models.pickup_pin import PickupPin
+
+    with Session() as db:
+        other = Item(reported_by_user_id=world["admins"][0].id, category="phone", title="Other", item_status="active")
+        db.add(other)
+        db.commit()
+        bad = PickupPin(claim_id=world["claims"][0].id, item_id=other.id, pin_hash="x", expires_at=_future())
+        db.add(bad)
+        with pytest.raises(IntegrityError):
+            db.commit()
+
+
+def _future():
+    from datetime import datetime, timedelta, timezone
+
+    return datetime.now(timezone.utc) + timedelta(hours=1)
+
+
+def test_upgrade_keeps_existing_claims_and_pins_and_the_flow_still_works(engine, Session):
+    """Start at revision 0003 with an approved claim, upgrade through 0004 (with a PIN row written by the first
+    version of the feature) to head, and check nothing is lost and the handover still completes."""
+    from app.models.pickup_pin import PickupPin
+    from app.services import pickup_pin as pins
+
+    cfg = _alembic_config()
+    command.downgrade(cfg, "0003")
+    with engine.begin() as conn:
+        conn.execute(text("TRUNCATE items, users CASCADE"))
+    with Session() as db:
+        admin = User(clerk_user_id="ma", email="ma@campus.edu", role="administrator")
+        student = User(clerk_user_id="ms", email="ms@campus.edu", role="student")
+        db.add_all([admin, student])
+        db.flush()
+        item = Item(reported_by_user_id=admin.id, category="phone", title="Phone", item_status="claimed")
+        db.add(item)
+        db.flush()
+        claim = Claim(item_id=item.id, claimant_user_id=student.id, claim_message="mine, really", claim_status="approved")
+        db.add(claim)
+        db.commit()
+        ids = (admin.id, student.id, item.id, claim.id)
+    admin_id, student_id, item_id, claim_id = ids
+
+    command.upgrade(cfg, "0004")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO pickup_pins (id, claim_id, item_id, pin_hash, issued_at, expires_at, failed_attempts) "
+                "VALUES (:id, :c, :i, 'scrypt$16384$8$1$00$00', now(), now() + interval '1 hour', 2)"
+            ),
+            {"id": uuid.uuid4(), "c": claim_id, "i": item_id},
+        )
+    command.upgrade(cfg, "head")
+
+    insp = inspect(engine)
+    assert "fk_pickup_pins_claim_item" in {fk["name"] for fk in insp.get_foreign_keys("pickup_pins")}
+    assert "ix_pickup_pin_attempts_created" in {i["name"] for i in insp.get_indexes("pickup_pin_attempts")}
+    with Session() as db:
+        assert db.get(Claim, claim_id).claim_status == "approved" and db.get(Item, item_id).item_status == "claimed"
+        assert db.scalar(text("SELECT count(*) FROM pickup_pins")) == 1
+        student_row, admin_row = db.get(User, student_id), db.get(User, admin_id)
+        issued = pins.issue(db, student_row, claim_id)  # replaces the old-format row, inherits its 2 failures
+        assert issued.replaced_previous and issued.attempts_remaining == 3
+    with Session() as db:
+        result, _emails = pins.verify(db, admin_row, claim_id, issued.pin)
+        assert result.claim.claim_status == "closed"
+        assert db.scalar(select(PickupPin).where(PickupPin.redeemed_at.is_not(None))) is not None
+    with engine.begin() as conn:
+        conn.execute(text("TRUNCATE items, users CASCADE"))
+
+
+# ---- last administrator through PATCH /users/{id}/status (authorization audit, stage 1) ---------
+
+def _mutual_deactivation(Session, a1, a2, first, second, rounds=10):
+    """Two administrators deactivate each other at the same instant, `rounds` times. `first` and `second` are
+    callables (db, actor, target) that perform the deactivation. Exactly one must succeed, the other gets 409."""
+    for round_number in range(rounds):
+        start, results = threading.Barrier(2), []
+
+        def attempt(call, actor, target):
+            with Session() as db:
+                start.wait()
+                try:
+                    call(db, actor, target)
+                    results.append(200)
+                except HTTPException as exc:
+                    results.append(exc.status_code)
+
+        threads = [threading.Thread(target=attempt, args=(first, a1, a2)), threading.Thread(target=attempt, args=(second, a2, a1))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=20)
+            assert not t.is_alive(), "hung (possible deadlock)"
+        assert sorted(results) == [200, 409], (round_number, results)
+        with Session() as db:
+            assert db.scalar(select(text("count(*)")).select_from(User).where(User.role == "administrator", User.is_active.is_(True))) == 1
+            db.execute(text("UPDATE users SET is_active = true"))
+            db.commit()
+
+
+def test_users_status_route_cannot_deactivate_both_administrators(Session, world):
+    from app.services import accounts
+
+    a1, a2 = world["admins"]
+    deactivate = lambda db, actor, target: accounts.set_active(db, actor, target.id, False)  # noqa: E731
+    _mutual_deactivation(Session, a1, a2, deactivate, deactivate)
+
+
+def test_users_status_route_and_administrators_route_share_the_guard(Session, world):
+    from app.schemas.administrators import AdministratorAction
+    from app.services import accounts, administrators
+
+    a1, a2 = world["admins"]
+    via_users = lambda db, actor, target: accounts.set_active(db, actor, target.id, False)  # noqa: E731
+    via_admin_route = lambda db, actor, target: administrators.act(db, actor, target.id, AdministratorAction(action="deactivate"))  # noqa: E731
+    _mutual_deactivation(Session, a1, a2, via_users, via_admin_route)
+
+
+def test_deactivation_works_until_one_administrator_remains(Session, world):
+    from app.services import accounts
+
+    a1, a2 = world["admins"]
+    with Session() as db:
+        a3 = User(clerk_user_id="a3", email="a3@campus.edu", role="administrator")
+        db.add(a3)
+        db.commit()
+    with Session() as db:
+        assert accounts.set_active(db, a1, a2.id, False).is_active is False  # a1 and a3 remain
+    with Session() as db:
+        assert accounts.set_active(db, a3, a1.id, False).is_active is False  # only a3 remains
+    with Session() as db, pytest.raises(HTTPException) as caught:
+        accounts.set_active(db, a1, a3.id, False)  # a1 is deactivated but still holding a stale request
+    assert caught.value.status_code == 409
+    with Session() as db:
+        assert db.get(User, a3.id).is_active is True
+        assert accounts.set_active(db, a3, a1.id, True).is_active is True  # reactivation needs no guard

@@ -13,12 +13,13 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import audit
 from app.models.claim import Claim
 from app.models.enums import ClaimStatus, ReportStatus
 from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
 from app.models.user import User
-from app.services import claims, clerk_users, storage
+from app.services import administrators, claims, clerk_users, storage
 from app.services.common import conflict, forbidden, is_admin, not_found, utcnow
 
 logger = logging.getLogger(__name__)
@@ -42,14 +43,27 @@ def set_active(db: Session, admin: User, user_id: uuid.UUID, active: bool) -> Us
     user = db.get(User, user_id)
     if user is None or user.deleted_at is not None:
         raise not_found("user", user_id)
+    if is_admin(user) and not active:
+        # Same rule and same locks as /admin/administrators: lock every active administrator, re-read the target
+        # under the lock, and refuse (409) if this would remove the last active one.
+        locked = administrators.lock_active_administrators(db)
+        user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+        if user is None or user.deleted_at is not None:
+            db.rollback()
+            raise not_found("user", user_id)
+        if user.is_active:
+            administrators.refuse_if_last_active(db, locked, user)
     if user.is_active == active:
+        db.rollback()  # release any locks taken above; nothing changed
         return user
+    was_admin = is_admin(user)
     user.is_active = active
     if not active:
         claims.withdraw_pending_for_user(db, user, admin, _DEACTIVATED_NOTE)
         _cancel_pending_reports(db, user)
     db.commit()
-    logger.info("account_%s actor=%s target=%s", "reactivated" if active else "deactivated", admin.id, user.id)
+    kind = "admin" if was_admin else "user"
+    audit.record(f"{kind}_{'reactivated' if active else 'deactivated'}", admin.id, "user", user.id, via="users_status")
     return user
 
 

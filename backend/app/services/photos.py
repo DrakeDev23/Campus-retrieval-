@@ -1,5 +1,6 @@
 """item_photos persistence on top of storage.py (dual parentage, database-design.md §5.7)."""
 
+import logging
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,11 +16,13 @@ from app.schemas.photo import PhotoResponse, PrimaryPhoto
 from app.services import storage
 from app.services.common import conflict
 
+logger = logging.getLogger(__name__)
+
 
 @contextmanager
-def s3_compensation() -> Iterator[list[str]]:
+def storage_compensation() -> Iterator[list[str]]:
     """Collects keys uploaded inside the block. If the block raises (including a failed
-    commit), those objects are deleted again so S3 holds no orphans (security-design.md §9.7)."""
+    commit), those objects are deleted again so the storage bucket holds no orphans (security-design.md §9.7)."""
     uploaded: list[str] = []
     try:
         yield uploaded
@@ -42,7 +45,7 @@ def add_photo(
     item: Item | None = None,
     make_primary: bool | None = None,
 ) -> ItemPhoto:
-    """Upload to S3 and stage the metadata row. The caller commits inside s3_compensation().
+    """Upload to storage and stage the metadata row. The caller commits inside storage_compensation().
     make_primary=None: primary only if the parent has no primary photo yet."""
     if (report is None) == (item is None):
         raise ValueError("exactly one parent is required")
@@ -86,24 +89,51 @@ def photos_for(db: Session, *, report_id: uuid.UUID | None = None, item_id: uuid
     )
 
 
-def to_response(photo: ItemPhoto, *, hide_internal: bool = False) -> PhotoResponse:
-    """hide_internal: strip the S3 key and uploader's filename (catalog photos shown to students)."""
+def _response_data(photo: ItemPhoto, hide_internal: bool) -> dict:
     data = {c: getattr(photo, c) for c in PhotoResponse.model_fields if c != "presigned_url"}
-    if hide_internal:
+    if hide_internal:  # catalog photos shown to students: no storage key, no uploader filename
         data["s3_object_key"] = None
         data["original_filename"] = None
-    return PhotoResponse.model_validate({**data, "presigned_url": storage.presigned_get_url(photo.s3_object_key)})
+    return data
+
+
+def to_response(photo: ItemPhoto, *, hide_internal: bool = False) -> PhotoResponse:
+    try:
+        url = storage.presigned_get_url(photo.s3_object_key)
+    except storage.StorageUnavailable:
+        raise storage.storage_unavailable() from None
+    return PhotoResponse.model_validate({**_response_data(photo, hide_internal), "presigned_url": url})
+
+
+def to_responses(photos: list[ItemPhoto], *, hide_internal: bool = False) -> list[PhotoResponse]:
+    """Several photos with one signing request."""
+    if not photos:
+        return []
+    try:
+        urls = storage.presigned_get_urls([p.s3_object_key for p in photos])
+    except storage.StorageUnavailable:
+        raise storage.storage_unavailable() from None
+    if len(urls) < len({p.s3_object_key for p in photos}):
+        raise storage.storage_unavailable()
+    return [PhotoResponse.model_validate({**_response_data(p, hide_internal), "presigned_url": urls[p.s3_object_key]}) for p in photos]
 
 
 def primary_photos(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, PrimaryPhoto]:
+    """Primary photo per item, signed in one request. If storage cannot sign right now the items are still
+    returned, just without a photo: browsing the catalog must not depend on the photo service being up."""
     if not item_ids:
         return {}
-    rows = db.scalars(select(ItemPhoto).where(ItemPhoto.item_id.in_(item_ids), ItemPhoto.is_primary))
-    return {p.item_id: PrimaryPhoto(id=p.id, presigned_url=storage.presigned_get_url(p.s3_object_key)) for p in rows}
+    rows = list(db.scalars(select(ItemPhoto).where(ItemPhoto.item_id.in_(item_ids), ItemPhoto.is_primary)))
+    try:
+        urls = storage.presigned_get_urls([p.s3_object_key for p in rows])
+    except storage.StorageUnavailable:
+        logger.warning("Photo storage unavailable: returning %d item(s) without photos", len(item_ids))
+        return {}
+    return {p.item_id: PrimaryPhoto(id=p.id, presigned_url=urls[p.s3_object_key]) for p in rows if p.s3_object_key in urls}
 
 
 def transfer_report_photos(db: Session, report_id: uuid.UUID, item_id: uuid.UUID) -> None:
-    """Found-report promotion: re-parent rows, S3 objects stay where they are (§9.5)."""
+    """Found-report promotion: re-parent rows, storage objects stay where they are (§9.5)."""
     db.execute(
         update(ItemPhoto).where(ItemPhoto.report_id == report_id).values(item_id=item_id, report_id=None)
     )

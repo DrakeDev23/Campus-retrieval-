@@ -14,7 +14,7 @@ from app.models.enums import ClaimStatus
 from app.models.item import Item
 from app.models.user import User
 from app.schemas.claim_message import MessageCreate, MessageResponse
-from app.services import claims, privacy
+from app.services import authz, claims, privacy
 from app.services import email as notifications
 from app.services.common import conflict, is_admin, users_by_id
 
@@ -45,6 +45,8 @@ def post_message(db: Session, viewer: User, claim_id: uuid.UUID, body: MessageCr
     """Returns the message and the emails to send. Only an administrator's message notifies the
     claimant; the body is never put in the email (security-design.md §11)."""
     claim = claims.get_for(db, viewer, claim_id)
+    if is_admin(viewer):
+        authz.forbid_staff_conflict(db, viewer, claim, action="claim_message")
     if claim.claim_status in _CLOSED_THREAD_STATUSES:
         raise conflict(f"This claim is {claim.claim_status}; its message thread is closed.")
     message = ClaimMessage(claim_id=claim.id, sender_user_id=viewer.id, content=body.content)

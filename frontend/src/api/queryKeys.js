@@ -33,6 +33,10 @@ export const queryKeys = {
     all: ['messages'],
     thread: (claimId) => ['messages', claimId],
   },
+  pin: {
+    all: ['pin'],
+    claim: (claimId) => ['pin', claimId],
+  },
   qr: {
     all: ['qr'],
     claim: (claimId) => ['qr', claimId],

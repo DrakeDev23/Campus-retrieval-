@@ -37,6 +37,12 @@ services:
     restart: "no"
     profiles: [ops]
 
+  retention-pin-attempts:
+    <<: *api
+    command: ["python", "-m", "app.maintenance", "purge-pin-attempts", "--execute"]
+    restart: "no"
+    profiles: [ops]
+
   api:
     <<: *api
     environment:

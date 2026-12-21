@@ -4,7 +4,7 @@
 
 FastAPI REST API for the Campus Lost-and-Found Retrieval System. It implements the MVP in
 `docs/api-design.md`: reports, the item catalog and search, claims with concurrency-safe review,
-private claim messages, photo storage on private S3, Resend email notifications and
+private claim messages, photo storage in a private Supabase Storage bucket, Resend email notifications and
 informational QR pickup cards. QR redemption (`POST /claims/redeem`) is deferred from the MVP and
 not implemented.
 
@@ -14,10 +14,10 @@ not implemented.
 - **API Framework:** FastAPI
 - **Data Validation & Settings:** Pydantic v2 & Pydantic-Settings
 - **ORM, Database & Migrations:** SQLAlchemy 2, PostgreSQL (Neon), Alembic
-- **Storage:** AWS S3 via boto3, upload type detection with python-magic (libmagic), image decoding and re-encoding with Pillow
+- **Storage:** Supabase Storage (REST API over httpx, service role key kept on the server), upload type detection with python-magic (libmagic), image decoding and re-encoding with Pillow
 - **Email:** Resend
 - **Server:** Uvicorn (ASGI)
-- **Testing & linting:** Pytest, HTTPX, moto (in-memory S3), Ruff
+- **Testing & linting:** Pytest, HTTPX, an in-memory Supabase Storage fake (`tests/fake_supabase.py`), Ruff
 
 ## Application Structure
 
@@ -51,7 +51,7 @@ backend/
 From the repository root:
 
 ```bash
-cp backend/.env.example backend/.env      # fill in Clerk, S3 and Resend values
+cp backend/.env.example backend/.env      # fill in Clerk, Supabase and Resend values
 cp frontend/.env.example frontend/.env
 docker compose up --build
 ```
@@ -115,25 +115,24 @@ In Docker, on the same Python as production: `docker build --target test -t camp
 docker run --rm -e TEST_DATABASE_URL=... campus-api-test`.
 
 `tests/e2e_app.py` is the server for the frontend's Playwright tests (`frontend/README.md`). It
-replaces Clerk with fixture tokens and S3 with moto, refuses to start in staging or production,
+replaces Clerk with fixture tokens and Supabase Storage with an in-memory fake, refuses to start in staging or production,
 and is not copied into the runtime image.
 
 ## Configuration
 
 Every setting is listed in `.env.example` and defined in `app/core/config.py`. Secrets (Clerk
-secret key, AWS keys, Resend key, `QR_SIGNING_SECRET`) stay server-side and are never sent to the
+secret key, Supabase service role key, Resend key, `SUPABASE_SERVICE_ROLE_KEY`, `QR_SIGNING_SECRET`, `PICKUP_PIN_SECRET`) stay server-side and are never sent to the
 frontend.
 
 With `ENVIRONMENT=staging` or `production` the app refuses to start unless:
 
 - `DEBUG=false` and `RATE_LIMIT_ENABLED=true`;
-- `QR_SIGNING_SECRET` is at least 32 characters and not the default;
+- `QR_SIGNING_SECRET` and `PICKUP_PIN_SECRET` are each at least 32 characters, not the default, and different from each other (`PICKUP_PIN_SECRET_ID` and `PICKUP_PIN_PREVIOUS_SECRETS` support rotation, see `docs/security-design.md` §12);
 - `CLERK_JWKS_URL` is https and `CLERK_SECRET_KEY` is set; production needs `sk_live_` and a
   JWKS URL that is not a `*.clerk.accounts.dev` development instance (staging may use test keys);
 - every `BACKEND_CORS_ORIGINS` entry is an https origin that is not localhost or `*`;
 - `DATABASE_URL` is PostgreSQL, not localhost or the default, and not `postgres/postgres`;
-- `AWS_S3_BUCKET` and `AWS_REGION` are set, AWS keys are both set or both empty (role), any
-  `AWS_S3_ENDPOINT_URL` is https and not localhost, and the presigned URL TTL is 60–3600 s;
+- `SUPABASE_URL` is the https project origin (not localhost, no path), `SUPABASE_SERVICE_ROLE_KEY` is a secret key (`sb_secret_...` or a legacy JWT with role `service_role`; a publishable or anon key is refused), `SUPABASE_STORAGE_BUCKET` is a valid name, and the signed URL TTL (`PRESIGNED_URL_TTL_SECONDS`) is 60–3600 s;
 - `RESEND_API_KEY` is set and `EMAIL_FROM` uses a real (non-`example.*`) domain.
 
 The error lists every problem by setting name and never prints the values. In those
@@ -188,7 +187,7 @@ for other roles.
 - **Visibility:** students only see `active` items; other items return 404. `status` and
   `has_pending_claims` filters are admin-only.
 - **Reports:** approving a `found` report creates an `active` item and moves the report's photos to
-  it in one transaction (same S3 objects). Approving a `missing` report creates nothing.
+  it in one transaction (same storage objects). Approving a `missing` report creates nothing.
   `item_reports.category` is an addition to `database-design.md` §5.3, needed because
   `items.category` is NOT NULL.
 - **Claims:** every claim state change locks the item row (`SELECT ... FOR UPDATE`) first.
@@ -209,8 +208,9 @@ for other roles.
   record, then deletes the Clerk identity through the Clerk Backend API (best effort: a failure is
   logged and does not fail the request). Needs `CLERK_SECRET_KEY`.
 - **Photos:** max 5 MB (413), JPEG/PNG/WebP detected from the bytes (415 otherwise), private
-  objects with SSE-S3, 15-minute presigned GET URLs. An upload is deleted from S3 if the database
-  write fails.
+  bucket objects (never overwritten), 15-minute signed URLs. An upload is deleted from storage if the database
+  write fails. Storage down: uploads answer 503 and save nothing, catalog lists still load without photos.
+  `python -m app.maintenance check-storage` proves the bucket is private and the key works (see `docs/release-runbook.md`).
 - **Email:** sent after commit via `BackgroundTasks`, retried up to `EMAIL_MAX_ATTEMPTS` times.
   Failures are logged (subject only, never the recipient) and never affect the response. Staff
   notes and message contents are never included. Without `RESEND_API_KEY` emails are only

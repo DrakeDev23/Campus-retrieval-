@@ -74,7 +74,7 @@ Administrators can use the system to:
 - **Backend:** FastAPI, Python, Pydantic, SQLAlchemy
 - **Database:** PostgreSQL (Neon)
 - **Authentication:** Clerk
-- **Image Storage:** AWS S3
+- **Image Storage:** Supabase Storage
 - **Email Notifications:** Resend
 - **API:** RESTful JSON API
 
@@ -90,20 +90,23 @@ Behaviour worth knowing:
 - Approving a claim rejects competing pending claims. An administrator can release a claimed item that was not collected (`PATCH /items/{id}/status` with `active`).
 - Deleting an account anonymises the local record. The Clerk identity must be deleted separately in Clerk.
 - There is no mock API or seeded data in the application. Sign-in is Clerk only.
+- Pickup PIN handover: after approval the student generates a 6-digit PIN (shown once, only a hash is stored). The administrator enters it in the Handover tab. Five wrong PINs lock that claim for 30 seconds. Manual confirmation remains available. See `docs/api-design.md` section 19.
 - Automated QR redemption, faculty roles, department routing, proxy pickup, message attachments, read receipts, unread badges and separate floor/room fields are Phase 2 (`docs/product-manager-specification.md` §11).
-- The nginx image sends a report-only Content-Security-Policy by default. Enforce one after checking it against your Clerk and S3 hosts (`frontend/README.md`).
+- The nginx image sends a report-only Content-Security-Policy by default. Enforce one after checking it against your Clerk and Supabase hosts (`frontend/README.md`).
 
 ## Running and deploying
 
+For a release (secrets, Supabase Storage, backups, staging, smoke checklist) follow `docs/release-runbook.md`.
+
 - Development: `docker compose up --build` (PostgreSQL, API, Vite dev server).
-- Production-style: `docker-compose.prod.yml` (nginx serving the built SPA and proxying `/api` to the API; PostgreSQL, S3 and Resend are external). The API refuses to start with unsafe settings; the frontend build refuses mock switches, test Clerk keys in production mode and secrets in `VITE_*`.
+- Production-style: `docker-compose.prod.yml` (nginx serving the built SPA and proxying `/api` to the API; PostgreSQL, Supabase Storage and Resend are external). The API refuses to start with unsafe settings; the frontend build refuses mock switches, test Clerk keys in production mode and secrets in `VITE_*`.
 
 Checks:
 
 ```bash
 cd backend && ruff check . && TEST_DATABASE_URL=... pytest && DATABASE_URL=... alembic check
 cd frontend && npm run lint && npm test && VITE_CLERK_PUBLISHABLE_KEY=pk_live_... npm run build
-cd frontend && E2E_DATABASE_URL=... npm run test:e2e   # real API + PostgreSQL; Clerk and S3 stubbed
+cd frontend && E2E_DATABASE_URL=... npm run test:e2e   # real API + PostgreSQL; Clerk and Supabase Storage stubbed
 ```
 
 ## Admin handover
@@ -159,7 +162,6 @@ Not built yet. Each item is planned, not available:
 - Department routing
 - Proxy pickup
 - Automated QR redemption (`POST /claims/redeem`). The QR pickup card is informational only.
-- PIN handover verification (hashed PIN, 5 attempts, then a 30-second lockout). Staff confirm handover in the admin portal.
 - In-app notification inbox. Notifications are sent by e-mail only.
 - Editable phone number
 

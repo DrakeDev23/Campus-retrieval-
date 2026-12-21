@@ -45,17 +45,17 @@ def test_truncated_image_with_valid_header_is_rejected(client, h):
     assert submit_report(client, h["alice"], photo=("a.png", broken, "image/png")).status_code == 415
 
 
-def test_image_with_appended_payload_is_stored_without_the_payload(client, h, s3):
+def test_image_with_appended_payload_is_stored_without_the_payload(client, h, supabase):
     payload = b"<?php system($_GET['c']); ?>"
     response = submit_report(client, h["alice"], photo=("a.png", png_bytes() + payload, "image/png"))
     assert response.status_code == 201
     key = response.json()["photos"][0]["s3_object_key"]
-    stored = s3.get_object(Bucket=settings.AWS_S3_BUCKET, Key=key)["Body"].read()
+    stored = supabase.objects[key].data
     assert payload not in stored
     assert Image.open(io.BytesIO(stored)).size == (2, 2)
 
 
-def test_exif_gps_metadata_is_removed(client, h, s3):
+def test_exif_gps_metadata_is_removed(client, h, supabase):
     image = Image.new("RGB", (8, 8), (10, 20, 30))
     exif = Image.Exif()
     exif[0x010F] = "SecretPhoneMaker"
@@ -67,7 +67,7 @@ def test_exif_gps_metadata_is_removed(client, h, s3):
     response = submit_report(client, h["alice"], photo=("a.jpg", buffer.getvalue(), "image/jpeg"))
     assert response.status_code == 201
     key = response.json()["photos"][0]["s3_object_key"]
-    stored = s3.get_object(Bucket=settings.AWS_S3_BUCKET, Key=key)["Body"].read()
+    stored = supabase.objects[key].data
     assert b"SecretPhoneMaker" not in stored
     assert not Image.open(io.BytesIO(stored)).getexif()
 

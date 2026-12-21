@@ -60,7 +60,7 @@ describe('landing page hero', () => {
     const report = screen.getByRole('button', { name: 'Report Lost Item' });
     const browse = screen.getByRole('button', { name: 'Browse Found Catalog' });
     const search = screen.getByRole('textbox', { name: 'Search for lost items' });
-    const trending = screen.getByText('Trending searches:');
+    const trending = screen.getByText('Try searching for:');
     expect([before(headline, subtext), before(subtext, report), before(report, browse), before(browse, search), before(search, trending)]).toEqual([true, true, true, true, true]);
   });
 
@@ -110,7 +110,7 @@ describe('landing page hero', () => {
   it('shows the trending searches as chips that each run a search', async () => {
     const user = userEvent.setup();
     renderHero();
-    expect(screen.getByText('Trending searches:')).toBeInTheDocument();
+    expect(screen.getByText('Try searching for:')).toBeInTheDocument();
     for (const term of ['AirPods', 'Water Bottle', 'Student Card', 'Calculator']) {
       expect(screen.getByRole('button', { name: term })).toBeInTheDocument();
     }

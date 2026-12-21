@@ -25,4 +25,18 @@ describe('bundle check', () => {
     expect(findings.join('\n')).toMatch(/sk_live_/);
     expect(findings.join('\n')).toMatch(/AKIA/);
   });
+
+  it('flags a Supabase secret key in either format', () => {
+    const payload = (claims) => Buffer.from(JSON.stringify(claims)).toString('base64url');
+    const legacy = `eyJhbGciOiJIUzI1NiJ9.${payload({ iss: 'supabase', ref: 'abcdefghijklmnop', role: 'service_role', iat: 1, exp: 2 })}.signature123`;
+    const findings = scan(bundle({ 'assets/a.js': 'k="sb_secret_abcdef"', 'assets/b.js': `k="${legacy}"`, 'assets/c.js': 'const n="SUPABASE_SERVICE_ROLE_KEY"' }));
+    expect(findings.join('\n')).toMatch(/sb_secret_/);
+    expect(findings.join('\n')).toMatch(/b\.js: contains a Supabase service_role JWT/);
+    expect(findings.join('\n')).toMatch(/SUPABASE_SERVICE_ROLE_KEY/);
+  });
+
+  it('does not flag a Supabase anon key', () => {
+    const anon = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ iss: 'supabase', ref: 'abcdefghijklmnop', role: 'anon' })).toString('base64url')}.signature123`;
+    expect(scan(bundle({ 'assets/a.js': `k="${anon}"` }))).toEqual([]);
+  });
 });

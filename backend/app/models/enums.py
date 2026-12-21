@@ -40,6 +40,16 @@ class ReviewDecision(StrEnum):
     REJECTED = "rejected"
 
 
+class PinAttemptOutcome(StrEnum):
+    SUCCESS = "success"
+    INVALID_PIN = "invalid_pin"
+    LOCKED = "locked"
+    EXPIRED = "expired"
+    ALREADY_REDEEMED = "already_redeemed"
+    NOT_ISSUED = "not_issued"
+    NOT_ELIGIBLE = "not_eligible"
+
+
 ALLOWED_IMAGE_MIME_TYPES = ("image/jpeg", "image/png", "image/webp")
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 

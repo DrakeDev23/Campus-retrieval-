@@ -10,8 +10,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+COPY requirements.txt constraints.txt ./
+RUN pip install -r requirements.txt -c constraints.txt
 COPY alembic.ini docker-entrypoint.sh ./
 COPY alembic ./alembic
 COPY app ./app
@@ -26,7 +26,7 @@ FROM base AS test
 USER root
 ENV ENVIRONMENT=test
 COPY requirements-dev.txt pyproject.toml ./
-RUN pip install -r requirements-dev.txt
+RUN pip install -r requirements-dev.txt -c constraints.txt
 COPY tests ./tests
 RUN chown -R app /app
 USER app

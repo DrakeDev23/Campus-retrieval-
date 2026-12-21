@@ -30,7 +30,7 @@ from app.schemas.claim import (
 )
 from app.schemas.common import Page
 from app.services import email as notifications
-from app.services import privacy, qr
+from app.services import authz, privacy, qr
 from app.services.common import conflict, forbidden, is_admin, lock_row, not_found, user_summary, users_by_id, utcnow
 
 COMPETING_CLAIM_NOTE = "Competing claim approved"
@@ -205,7 +205,9 @@ def review(db: Session, admin: User, claim_id: uuid.UUID, body: ClaimReview) -> 
     Approval: claim -> approved, item -> claimed, every other pending claim -> rejected with
     COMPETING_CLAIM_NOTE, one history row per changed claim. A second administrator blocked on
     the lock sees the committed result afterwards and gets 409."""
-    item_id = _load(db, claim_id).item_id
+    claim = _load(db, claim_id)
+    authz.forbid_staff_conflict(db, admin, claim, action="claim_review")  # own claim, or any claim on an item the admin has claimed
+    item_id = claim.item_id
     item = _lock_item(db, item_id)
     claim = _load(db, claim_id, lock=True)
     if claim.claim_status != ClaimStatus.PENDING_REVIEW:
@@ -213,14 +215,10 @@ def review(db: Session, admin: User, claim_id: uuid.UUID, body: ClaimReview) -> 
 
     now = utcnow()
     competing: list[Claim] = []
-    claim.reviewed_by_user_id, claim.reviewed_at, claim.review_note = admin.id, now, body.review_note
 
     if body.decision == ReviewDecision.APPROVED:
         if item.item_status != ItemStatus.ACTIVE:
             raise conflict(f"This item is no longer available ({item.item_status}); another claim may have been approved.")
-        _record(db, claim, ClaimStatus.APPROVED, admin, body.review_note)
-        claim.resolved_at = now
-        item.item_status = ItemStatus.CLAIMED
         competing = list(
             db.scalars(
                 select(Claim)
@@ -228,6 +226,9 @@ def review(db: Session, admin: User, claim_id: uuid.UUID, body: ClaimReview) -> 
                 .with_for_update()
             )
         )
+        _record(db, claim, ClaimStatus.APPROVED, admin, body.review_note)
+        claim.resolved_at = now
+        item.item_status = ItemStatus.CLAIMED
         for other in competing:
             _record(db, other, ClaimStatus.REJECTED, admin, COMPETING_CLAIM_NOTE)
             other.reviewed_by_user_id, other.reviewed_at, other.review_note = admin.id, now, COMPETING_CLAIM_NOTE
@@ -235,6 +236,7 @@ def review(db: Session, admin: User, claim_id: uuid.UUID, body: ClaimReview) -> 
     else:
         _record(db, claim, ClaimStatus.REJECTED, admin, body.review_note)
         claim.resolved_at = now
+    claim.reviewed_by_user_id, claim.reviewed_at, claim.review_note = admin.id, now, body.review_note
     db.commit()
     audit.record(
         "claim_reviewed", admin.id, "claim", claim.id,

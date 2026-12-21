@@ -14,7 +14,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.core import audit
 from app.core.config import settings
 from app.core.errors import api_error
 from app.models.admin_invitation import AdminInvitation
+from app.models.claim import ACTIVE_CLAIM_STATUSES, Claim
 from app.models.enums import Role
 from app.models.user import User
 from app.schemas.administrators import (
@@ -39,6 +40,38 @@ logger = logging.getLogger(__name__)
 
 LAST_ADMIN_MESSAGE = "This would leave the system without an active administrator. Add or reactivate another administrator first."
 _INVITE_PATH = "/admin/accept-invite"
+
+
+def lock_active_administrators(db: Session) -> list[User]:
+    """Lock every active administrator row (ordered by id, so concurrent callers cannot deadlock) and
+    return them. Anything that could remove an active administrator calls this first and counts the
+    result, so two simultaneous requests cannot both remove "the other one"."""
+    return list(
+        db.scalars(
+            select(User)
+            .where(User.role == Role.ADMINISTRATOR, User.is_active.is_(True), User.deleted_at.is_(None))
+            .order_by(User.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def refuse_if_last_active(db: Session, active: list[User], target: User) -> None:
+    """409 (and roll back, releasing the locks) if removing `target` would leave no active administrator."""
+    if target.role == Role.ADMINISTRATOR and target.is_active and len(active) <= 1:
+        db.rollback()
+        raise conflict(LAST_ADMIN_MESSAGE)
+
+
+def open_claim_count(db: Session, user_id: uuid.UUID) -> int:
+    """Pending and approved claims of this user. Recorded when the user is promoted: promotion is allowed, and
+    the separation-of-duties guard (services/authz.py) keeps them from acting on those claims."""
+    return db.scalar(
+        select(func.count()).select_from(Claim).where(
+            Claim.claimant_user_id == user_id, Claim.claim_status.in_(ACTIVE_CLAIM_STATUSES), Claim.deleted_at.is_(None)
+        )
+    ) or 0
 
 
 def _pending(email: str | None = None):
@@ -76,8 +109,9 @@ def promote_if_invited(db: Session, user: User) -> bool:
         return False
     user.role = Role.ADMINISTRATOR
     mark_accepted(invitation, user)
+    open_claims = open_claim_count(db, user.id)
     db.commit()
-    audit.record("admin_promoted", user.id, "user", user.id, via="invitation_existing_account")
+    audit.record("admin_promoted", user.id, "user", user.id, via="invitation_existing_account", open_claims=open_claims)
     return True
 
 def list_all(db: Session) -> AdministratorList:
@@ -103,8 +137,9 @@ def invite_or_promote(db: Session, actor: User | None, body: AdministratorInvite
         if existing.role == Role.ADMINISTRATOR:
             raise conflict("This person is already an administrator.")
         existing.role = Role.ADMINISTRATOR
+        open_claims = open_claim_count(db, existing.id)
         db.commit()
-        audit.record("admin_promoted", actor_id, "user", existing.id, via="existing_account")
+        audit.record("admin_promoted", actor_id, "user", existing.id, via="existing_account", open_claims=open_claims)
         return InviteResult(outcome="promoted", administrator=AdministratorResponse.model_validate(existing))
 
     # An expired, unused invitation must not block a new one (one pending row per address).
@@ -157,15 +192,7 @@ def revoke_invitation(db: Session, actor: User, invitation_id: uuid.UUID) -> Non
 
 def act(db: Session, actor: User, user_id: uuid.UUID, body: AdministratorAction) -> AdministratorResponse:
     # Lock every active administrator first: the count below must not change under us.
-    active = list(
-        db.scalars(
-            select(User)
-            .where(User.role == Role.ADMINISTRATOR, User.is_active.is_(True), User.deleted_at.is_(None))
-            .order_by(User.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    )
+    active = lock_active_administrators(db)
     target = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
     if target is None or target.deleted_at is not None or target.role != Role.ADMINISTRATOR:
         db.rollback()
@@ -182,9 +209,7 @@ def act(db: Session, actor: User, user_id: uuid.UUID, body: AdministratorAction)
         db.rollback()
         return AdministratorResponse.model_validate(target)
 
-    if target.is_active and len(active) <= 1:
-        db.rollback()
-        raise conflict(LAST_ADMIN_MESSAGE)
+    refuse_if_last_active(db, active, target)
 
     if body.action == "deactivate":
         target.is_active = False

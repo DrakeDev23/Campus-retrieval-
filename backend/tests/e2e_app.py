@@ -7,8 +7,8 @@ What is replaced, and only here:
 - Clerk: `Authorization: Bearer test:<clerk_user_id>` is accepted as a verified token for the
   three fixture accounts below. Unknown IDs get 401. The JWT verifier itself is covered by
   tests/test_auth.py.
-- S3: moto's in-memory AWS. Resend: emails are recorded, never sent.
-- POST /__e2e__/reset: drops all rows and re-creates the fixture accounts and bucket.
+- Supabase Storage: an in-memory fake behind the real HTTP client. Resend: emails are recorded, never sent.
+- POST /__e2e__/reset: drops all rows, re-creates the fixture accounts and empties the fake bucket.
 
 This module is not part of the runtime image (backend/Dockerfile copies only app/ and alembic/)
 and refuses to start when ENVIRONMENT is staging or production.
@@ -21,7 +21,6 @@ import os
 from alembic import command
 from alembic.config import Config
 from fastapi import APIRouter, HTTPException, Request
-from moto import mock_aws
 from sqlalchemy import text
 
 from app.core.config import settings
@@ -43,12 +42,7 @@ FIXTURE_USERS = {
 
 settings.DATABASE_URL = DATABASE_URL
 settings.RATE_LIMIT_ENABLED = os.environ.get("E2E_RATE_LIMIT", "false") == "true"
-settings.AWS_S3_BUCKET, settings.AWS_REGION, settings.AWS_S3_ENDPOINT_URL = BUCKET, "us-east-1", ""
-settings.AWS_ACCESS_KEY_ID = settings.AWS_SECRET_ACCESS_KEY = "testing"
 settings.RESEND_API_KEY = ""
-
-_aws = mock_aws()
-_aws.start()
 
 from app.core import database  # noqa: E402
 from app.core.clerk_auth import get_clerk_user_id  # noqa: E402
@@ -56,6 +50,13 @@ from app.main import app  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.services import email as notifications  # noqa: E402
 from app.services import storage  # noqa: E402
+from tests.fake_supabase import FakeSupabase  # noqa: E402
+
+FAKE_STORAGE = FakeSupabase(BUCKET)
+settings.SUPABASE_URL = "https://e2e.supabase.co"
+settings.SUPABASE_SERVICE_ROLE_KEY = FAKE_STORAGE.service_key
+settings.SUPABASE_STORAGE_BUCKET = BUCKET
+storage._transport = FAKE_STORAGE.transport
 
 database.engine = database.make_engine(DATABASE_URL)
 database.SessionLocal.configure(bind=database.engine)
@@ -95,10 +96,9 @@ def reset() -> None:
     with database.SessionLocal() as db:
         db.add_all(User(clerk_user_id=cid, **fields) for cid, fields in FIXTURE_USERS.items())
         db.commit()
-    storage.reset_s3_client()
-    client = storage.get_s3_client()
-    if BUCKET not in {b["Name"] for b in client.list_buckets().get("Buckets", [])}:
-        client.create_bucket(Bucket=BUCKET)
+    storage.reset_client()
+    FAKE_STORAGE.objects.clear()
+    FAKE_STORAGE.tokens.clear()
     SENT_EMAILS.clear()
 
 

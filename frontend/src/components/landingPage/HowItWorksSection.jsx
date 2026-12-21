@@ -4,27 +4,27 @@ export default function HowItWorksSection() {
   const steps = [
     {
       step: '01',
-      title: 'Report or Turn In',
-      desc: 'Submit an instant lost item report or turn in a found article at any campus desk or smart drop-off locker.',
-      footer: 'Step 1 • Instant Submission',
+      title: 'Report or Search',
+      desc: 'Sign in with your campus account. Report a lost or found item, with photos if you have them, or search the catalog of found items.',
+      footer: 'Step 1 • Sign in',
     },
     {
       step: '02',
-      title: 'Custody & Cataloging',
-      desc: 'Campus Security tags, photographs, and safely inventories the item into the CampusRetrieval database.',
-      footer: 'Step 2 • Secure Storage',
+      title: 'Staff Review',
+      desc: 'Campus staff review every found-item report. Approved reports become listings in the catalog. Details of ID, wallet and document items stay hidden.',
+      footer: 'Step 2 • Reviewed by staff',
     },
     {
       step: '03',
-      title: 'Ownership Verification',
-      desc: 'Verify claim with unique identifiers, student credential match, lock code, or matching description.',
-      footer: 'Step 3 • Fraud Prevention',
+      title: 'Submit a Claim',
+      desc: 'Find your item and describe how you can show it is yours, with details only the owner would know. Staff review your claim and may message you for more.',
+      footer: 'Step 3 • Ownership check',
     },
     {
       step: '04',
-      title: 'Authorized Handover',
-      desc: 'Collect your possession directly at the designated campus hub or via a contactless smart locker PIN.',
-      footer: 'Step 4 • Successful Reunion',
+      title: 'Pick Up with a PIN',
+      desc: 'Once your claim is approved, generate your one-time 6-digit pickup PIN on the claim page. Bring it and your student ID to the lost-and-found desk, where staff enter it to hand over the item.',
+      footer: 'Step 4 • Handover',
     },
   ];
 
@@ -33,7 +33,7 @@ export default function HowItWorksSection() {
       <div className="text-center max-w-3xl mx-auto">
         <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800 border border-yellow-300 shadow-sm mb-4">
           <span className="w-1.5 h-1.5 rounded-full bg-yellow-600" />
-          Verified Campus Recovery Pipeline
+          How the Process Works
         </div>
 
         <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0f172a] tracking-tight">
@@ -41,7 +41,7 @@ export default function HowItWorksSection() {
         </h2>
 
         <p className="mt-3 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed">
-          A secure, transparent protocol ensuring lost possessions safely find their way back to verified owners across campus.
+          From the first report to the handover at the desk, in four steps.
         </p>
       </div>
 

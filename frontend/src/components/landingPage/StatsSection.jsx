@@ -1,30 +1,31 @@
 import React from 'react';
 
 export default function StatsSection() {
+  // Descriptions of what the application does. No figures: nothing here is a measured result.
   const stats = [
     {
-      badge: 'Reunited',
-      value: '1,840+',
-      title: 'Recovered & Returned',
-      description: 'Misplaced items returned safely to verified students & staff.',
+      badge: 'Reviewed',
+      value: 'Staff-checked listings',
+      title: 'Found items are reviewed first',
+      description: 'A found-item report appears in the catalog only after campus staff approve it.',
     },
     {
-      badge: 'Success',
-      value: '98.4%',
-      title: 'Retrieval Success Rate',
-      description: 'Claims resolved through multi-point ownership validation.',
+      badge: 'Private',
+      value: 'Sensitive details hidden',
+      title: 'ID, wallet and document items',
+      description: 'Photos and personal numbers on these items are hidden from other students.',
     },
     {
-      badge: 'Intake',
-      value: '< 24 Hours',
-      title: 'Avg. Custody Intake',
-      description: 'Average time from turn-in to public verified portal listing.',
+      badge: 'Claims',
+      value: 'Track every claim',
+      title: 'Status and private messages',
+      description: 'Follow each claim from submission to handover and message staff from your account.',
     },
     {
-      badge: 'Access',
-      value: '14 Lockers',
-      title: 'Campus Drop-off Lockers',
-      description: '24/7 smart retrieval lockers across university campus halls.',
+      badge: 'Pickup',
+      value: 'One-time PIN',
+      title: 'Handover with a pickup PIN',
+      description: 'Approved claimants generate a 6-digit PIN. Staff check it, and your student ID, at the desk.',
     },
   ];
 

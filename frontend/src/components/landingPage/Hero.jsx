@@ -144,7 +144,7 @@ export default function Hero() {
             )}
 
             <div className="mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-2.5">
-              <span className={`text-sm font-semibold text-slate-800 ${HALO}`}>Trending searches:</span>
+              <span className={`text-sm font-semibold text-slate-800 ${HALO}`}>Try searching for:</span>
               {TRENDING.map((term) => (
                 <button
                   key={term}

@@ -6,7 +6,9 @@ This document presents the implementation plan for the Item Finder / Campus Lost
 
 **Status: the MVP described in this plan is implemented** (backend, frontend, migrations, tests, production Docker/Compose). The phases below are kept as the delivery record and acceptance reference. Backend tests, frontend tests and the Playwright end-to-end suite run against the real FastAPI app and PostgreSQL.
 
-**Deferred, not implemented (Phase 2 / post-MVP):** faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption, PIN handover verification, in-app notification inbox, editable phone number.
+**Deferred, not implemented (Phase 2 / post-MVP):** faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption, in-app notification inbox, editable phone number.
+
+**Phase 2 delivered:** PIN handover verification (DEV-106 / DEV-108), see `api-design.md` section 19: migrations 0004 and 0005, `app/services/pickup_pin.py`, student `PickupPinCard`, administrator `VerifyPinForm` in the Handover tab.
 
 **Known production limits (single API process):** emails are sent with FastAPI `BackgroundTasks` with bounded retries and no durable queue; rate-limit counters are in process memory. `docker-compose.prod.yml` pins `WEB_CONCURRENCY=1` and preflight warns if it is raised. A durable queue and a shared limiter store (e.g. Redis) are required before running more than one worker or replica. The photo-retention job (`python -m app.maintenance purge-photos --execute`, Compose profile `ops`) must be scheduled externally, e.g. daily. Account deletion anonymises the local record and deletes the Clerk identity via the Clerk Backend API (best effort, logged on failure).
 
@@ -21,7 +23,7 @@ This plan remains consistent with the documented system requirements and incorpo
 The overall objective is to deliver a working campus-based lost-and-found platform that supports the following core workflows:
 
 - student and administrator authentication through Clerk with backend RBAC and admin bootstrap
-- photo ingestion infrastructure through backend-mediated AWS S3 upload with magic-byte validation and private Presigned GET URLs
+- photo ingestion infrastructure through backend-mediated Supabase Storage upload with magic-byte validation and private signed URLs
 - item report submission for missing and found items (with multipart photo attachment)
 - report review, approval, rejection, and atomic canonical item creation for found items
 - canonical item lifecycle management (`active`, `claimed`, `resolved`, `archived`) and manual item recording
@@ -55,7 +57,7 @@ The approved delivery sequence is:
 2. Backend and frontend foundation
 3. Database implementation (with dual-parent photo schema, soft deletion, and partial unique indexes)
 4. Authentication and authorization (Clerk token verification, RBAC, and admin bootstrap)
-5. Storage and photo ingestion foundation (AWS S3 client, file validation, presigned URLs)
+5. Storage and photo ingestion foundation (Supabase Storage client, file validation, signed URLs)
 6. Found and missing item reporting (multipart submissions, report lifecycle, report-to-item promotion)
 7. Canonical item management (catalog CRUD, status lifecycles, manual entry)
 8. Search and filtering (visibility enforcement, pagination, multi-criteria filtering)
@@ -107,7 +109,7 @@ The project's six development stages map to the project documents and implementa
 ### 4.3 Database and Storage
 
 - PostgreSQL hosted on Neon
-- AWS S3 for item photographs (private bucket, backend-mediated presigned URLs)
+- Supabase Storage for item photographs (private bucket, backend-mediated signed URLs)
 
 ### 4.4 External Services
 
@@ -145,7 +147,7 @@ Set up the repository, define the project structure, and establish the working e
 - Create the project repository structure separating `/frontend` and `/backend`.
 - Initialize the frontend React application with React Router DOM and TanStack Query.
 - Initialize the backend FastAPI application structure with virtual environment and Poetry/pip-tools.
-- Define environment variable conventions for PostgreSQL (Neon), Clerk, AWS S3, and Resend.
+- Define environment variable conventions for PostgreSQL (Neon), Clerk, Supabase Storage, and Resend.
 - Configure code formatters and linters (ESLint/Prettier for frontend, Ruff/Black for backend).
 - Write a `Dockerfile` for the backend and the frontend, and a `docker-compose.yml` that starts both services with variables loaded from `.env`.
 - Document the non-container fallback: backend via Python `venv` and `pip install`, frontend via `npm install` and `npm run dev`.
@@ -305,26 +307,26 @@ Implement secure authentication via Clerk token verification, local user record 
 ### Phase 5: Storage and Photo Ingestion Foundation
 
 #### 5.29 Objective
-Implement backend-mediated AWS S3 storage infrastructure, strict file validation (magic bytes, size, MIME type), and presigned GET URL generation prior to reporting implementation.
+Implement backend-mediated Supabase Storage storage infrastructure, strict file validation (magic bytes, size, MIME type), and signed URL generation prior to reporting implementation.
 
 #### 5.30 Scope
-- AWS S3 client integration (boto3) with IAM least privilege
+- Supabase Storage client integration (httpx, REST API) with the service role key kept server-side
 - Server-side file validation service (size <= 5MB, magic bytes inspection, JPEG/PNG/WebP allowlist)
 - Backend-mediated multipart upload processing
-- Secure S3 object key naming conventions (`reports/{report_id}/{uuid}.{ext}`, `items/{item_id}/{uuid}.{ext}`)
-- Presigned GET URL generator (15-minute expiration)
+- Secure storage object key naming conventions (`reports/{report_id}/{uuid}.{ext}`, `items/{item_id}/{uuid}.{ext}`)
+- signed URL generator (15-minute expiration)
 - `item_photos` metadata persistence logic for preliminary uploads
 
 #### 5.31 Tasks and Subtasks
-- Configure backend AWS SDK (boto3) with server-side environment credentials (never exposed to frontend).
+- Configure backend HTTP client (httpx) with server-side environment credentials (never exposed to frontend).
 - Implement file validation utility checking:
   - File size does not exceed 5MB.
   - File content header inspection via `python-magic` to confirm true image payload.
   - Allowed MIME types strictly limited to `image/jpeg`, `image/png`, and `image/webp`.
-- Implement S3 upload utility writing files with private ACLs and server-side encryption (SSE-S3).
-- Implement presigned GET URL generator utility generating temporary (15-minute) signed access URLs.
+- Implement storage upload utility writing files to a private bucket (Supabase encrypts at rest; uploads never overwrite).
+- Implement signed URL generator utility generating temporary (15-minute) signed access URLs.
 - Implement photo repository layer supporting creation, soft deletion, and association transfer in `item_photos`.
-- Implement cleanup routines for orphaned S3 objects if database transaction fails.
+- Implement cleanup routines for orphaned storage objects if database transaction fails.
 
 #### 5.32 Dependencies
 - Phase 3: Database implementation (`item_photos` table).
@@ -332,16 +334,16 @@ Implement backend-mediated AWS S3 storage infrastructure, strict file validation
 - Authoritative document: `security-design.md` Section 5.
 
 #### 5.33 Expected Deliverables
-- Storage service module providing upload, validation, and presigned URL capabilities.
+- Storage service module providing upload, validation, and signed URL capabilities.
 - Test suite validating file inspection and upload failure handling.
 
 #### 5.34 Testing Requirements
 - Uploading an executable renamed to `.jpg` must fail magic-byte validation with HTTP 422.
 - Uploading a file > 5MB must fail with HTTP 413.
-- Presigned GET URLs must expire after 15 minutes.
+- signed URLs must expire after 15 minutes.
 
 #### 5.35 Completion Criteria
-- Photo validation and S3 upload infrastructure are fully operational and tested before report submission is built.
+- Photo validation and storage upload infrastructure are fully operational and tested before report submission is built.
 
 ---
 
@@ -362,7 +364,7 @@ Implement found and missing item reporting workflows, multipart report submissio
 - Implement Pydantic request and response schemas for reports.
 - Implement `POST /api/v1/reports` endpoint supporting `multipart/form-data` with optional photo upload.
 - Persist report record in `item_reports` with `report_status = 'pending_review'`.
-- If photos are uploaded, validate via storage service (Phase 5), upload to S3, and insert into `item_photos` with `report_id = report.id, item_id = NULL`.
+- If photos are uploaded, validate via storage service (Phase 5), upload to storage, and insert into `item_photos` with `report_id = report.id, item_id = NULL`.
 - Implement `GET /api/v1/reports` as the admin-only report queue, and `GET /api/v1/users/me/reports` for the authenticated user's own reports.
 - Implement `PATCH /api/v1/reports/{id}/cancel` allowing report owner to cancel pending reports.
 - Implement `PATCH /api/v1/reports/{id}/review` (admin only):
@@ -394,7 +396,7 @@ Implement found and missing item reporting workflows, multipart report submissio
 
 #### 5.42 Completion Criteria
 - Reporting lifecycle functions with atomic database consistency.
-- Photos transfer seamlessly without S3 re-uploading.
+- Photos transfer seamlessly without storage re-uploading.
 
 ---
 
@@ -412,7 +414,7 @@ Implement canonical item catalog management, status lifecycles, admin direct ite
 
 #### 5.45 Tasks and Subtasks
 - Implement `POST /api/v1/items` endpoint restricted to `Administrator` role for physical drop-offs at campus lost-and-found desk.
-- Implement item detail endpoint generating presigned GET URLs for all associated active photos.
+- Implement item detail endpoint generating signed URLs for all associated active photos.
 - Implement `PATCH /api/v1/items/{id}` for updating item metadata and storage locations.
 - Enforce valid state machine transitions:
   - `active` -> `claimed` (via claim approval)
@@ -459,7 +461,7 @@ Implement item catalog search and filtering with strict authorization-level visi
 - Apply database query filters: ILIKE/full-text search for keywords, exact match for category and location.
 - Enforce visibility rule in backend query builder: if authenticated user is not Administrator, automatically inject `item_status = 'active'` filter.
 - Exclude missing reports from search catalog (missing reports remain in `item_reports`).
-- Attach primary photo presigned GET URLs to returned items.
+- Attach primary photo signed URLs to returned items.
 - Implement pagination (`page`, `page_size`, max limit 50).
 
 #### 5.53 Dependencies
@@ -629,7 +631,7 @@ Implement informational pickup reference QR code generation for verified claims.
 #### 5.80 Tasks and Subtasks
 - Implement QR code generation utility generating PNG image encoding a non-sensitive claim reference.
 - Restrict endpoint `GET /api/v1/claims/{id}/qr` to approved claims and authorized claimant/admin only.
-- Include explicit architectural disclaimer: QR code is an informational reference card; physical verification and item handover must be confirmed manually by staff in the admin portal.
+- Include explicit architectural disclaimer: QR code is an informational reference card; physical verification and item handover are confirmed by staff in the admin portal, with the claimant's pickup PIN or manually.
 - Document deferred QR redemption requirements for future milestone.
 
 #### 5.81 Dependencies
@@ -693,7 +695,7 @@ Execute comprehensive test suites including unit, integration, functional, and s
 
 #### 5.93 Scope
 - Unit test suite (Pydantic validation, business logic, state machines)
-- Integration test suite (database transactions, S3 uploads, Resend dispatch)
+- Integration test suite (database transactions, storage uploads, Resend dispatch)
 - Security test suite targeting:
   - IDOR/BOLA on `/api/v1/items/{item_id}/claims` and `/api/v1/claims/{id}`
   - File upload bypass (magic bytes, oversize, MIME spoofing)
@@ -705,7 +707,7 @@ Execute comprehensive test suites including unit, integration, functional, and s
 #### 5.94 Tasks and Subtasks
 - Run automated security test suite covering all scenarios in `security-design.md` Section 9.
 - Verify that simultaneous claim approval requests are serialized and only one succeeds.
-- Verify that S3 upload validation blocks polyglot files and scripts.
+- Verify that storage upload validation blocks polyglot files and scripts.
 - Perform end-to-end smoke tests across all student and admin workflows.
 
 #### 5.95 Dependencies
@@ -730,7 +732,7 @@ Deploy application components to target environments, verify production environm
 
 #### 5.100 Scope
 - Neon PostgreSQL production database configuration
-- AWS S3 bucket configuration (CORS, private bucket policy, encryption)
+- Supabase Storage bucket configuration (private bucket, no public access, no policies, size and type limits)
 - Frontend and backend production hosting configuration
 - Production Clerk and Resend API key configuration
 - Post-deployment smoke testing
@@ -738,7 +740,7 @@ Deploy application components to target environments, verify production environm
 #### 5.101 Tasks and Subtasks
 - Verify all production secrets in secure environment managers.
 - Run Alembic migrations against production Neon database.
-- Verify AWS S3 bucket permissions block public object access.
+- Verify Supabase Storage bucket permissions block public object access.
 - Deploy backend FastAPI application and frontend React build.
 - Perform smoke test verifying authentication, reporting, item search, and claim workflows.
 - Document deployment verification checklist and runbook.
@@ -752,7 +754,7 @@ Deploy application components to target environments, verify production environm
 
 #### 5.104 Testing Requirements
 - Production smoke test passes end-to-end.
-- S3 bucket objects cannot be accessed via direct unsigned HTTP requests.
+- Storage objects cannot be accessed via direct unsigned HTTP requests (`python -m app.maintenance check-storage`).
 
 #### 5.105 Completion Criteria
 - System is live, secure, and ready for campus operational use.
@@ -806,7 +808,7 @@ Implementation tasks are classified by priority to ensure the team delivers mand
 | Backend and frontend foundation | 2 | Must Have | 1 | App layers start and communicate via `/api/v1` |
 | PostgreSQL and SQLAlchemy setup | 3 | Must Have | 2 | Models, XOR constraints, and partial indexes pass |
 | Clerk auth and backend RBAC | 4 | Must Have | 2, 3 | Token validation and admin bootstrap work |
-| Storage and photo ingestion foundation | 5 | Must Have | 3, 4 | S3 upload, magic-byte check, and presigned URLs work |
+| Storage and photo ingestion foundation | 5 | Must Have | 3, 4 | storage upload, magic-byte check, and signed URLs work |
 | Found & missing item reporting | 6 | Must Have | 3, 4, 5 | Reports with photos submit; found reports promote to items |
 | Canonical item management | 7 | Must Have | 3, 4, 5, 6 | Catalog CRUD, manual entry, and status transitions work |
 | Search and filtering | 8 | Must Have | 3, 4, 7 | Active-only visibility enforced for students |
@@ -910,7 +912,7 @@ flowchart TD
 | M2. Foundation Ready | Application shells and routing skeletons | Frontend calls backend `/api/v1` successfully | Planned |
 | M3. Database Ready | PostgreSQL schema on Neon with migrations | Models, XOR constraints, and indexes verified | Planned |
 | M4. Auth Ready | Clerk auth and backend RBAC | Secure token validation and admin bootstrap | Planned |
-| M5. Storage Ready | AWS S3 client, validation, presigned URLs | Magic-byte checks and upload tests pass | Planned |
+| M5. Storage Ready | Supabase Storage client, validation, signed URLs | Magic-byte checks and upload tests pass | Planned |
 | M6. Reporting Ready | Report submission and found-item promotion | Reports persist with photos; promotion works | Planned |
 | M7. Catalog Ready | Item management and manual entry | Admin can record and update items | Planned |
 | M8. Search Ready | Filtered search with active-only visibility | Fast, paginated, student-filtered search | Planned |
@@ -920,7 +922,7 @@ flowchart TD
 | M12. QR Reference Ready | Informational claim pickup reference card | QR generated for approved claims | Planned |
 | M13. Admin Portal Ready | Comprehensive moderation frontend | Review queues and actions operational | Planned |
 | M14. Security QA Ready | Complete automated test suite | Zero high/critical security findings | Planned |
-| M15. Deployment Ready | Production launch on Neon, S3, and hosting | End-to-end smoke tests pass in production | Planned |
+| M15. Deployment Ready | Production launch on Neon, Supabase Storage, and hosting | End-to-end smoke tests pass in production | Planned |
 | M16. Maintenance Active | Review of reported problems and feedback, fixes, and regression protocol | Reported problems reviewed with recorded outcomes; every change passes regression re-testing of related features | Planned |
 
 ---
@@ -930,10 +932,10 @@ flowchart TD
 | Risk | Impact | Architectural Mitigation |
 |---|---|---|
 | Concurrent claim approvals cause double handovers | Inconsistent item ownership | Database pessimistic locking (`SELECT ... FOR UPDATE`) in `PATCH /claims/{id}/review`; auto-rejection of competing claims |
-| Photo upload precedes item creation | Broken foreign keys or lost images | Dual-parent `item_photos` schema (`report_id` XOR `item_id`) and S3 foundation established before reporting |
+| Photo upload precedes item creation | Broken foreign keys or lost images | Dual-parent `item_photos` schema (`report_id` XOR `item_id`) and the storage foundation established before reporting |
 | Student inspects competing claims (BOLA/IDOR) | Privacy violation and claim fraud | `GET /items/{id}/claims` restricted to Administrator strictly; students only access `/users/me/claims` |
 | Internal staff review notes leaked to students | Exposure of confidential moderation rationale | Strict schema separation: `ClaimStatusHistoryPublicResponse` redacts `note` field; private notes visible only to admins |
-| Malicious file upload to S3 | Malware distribution or code execution | Magic-byte content inspection via `python-magic`, 5MB cap, allowlist MIME types, private bucket ACL |
+| Malicious file upload to storage | Malware distribution or code execution | Magic-byte content inspection via `python-magic`, 5MB cap, allowlist MIME types, private bucket with no public access |
 | Unresolved QR redemption complexity blocks MVP | Schedule delays and security vulnerabilities | Automated QR redemption explicitly deferred from MVP; QR serves as informational pickup reference card |
 
 ---
@@ -942,11 +944,11 @@ flowchart TD
 
 All architectural decisions identified during the technical documentation audit have been formally resolved and integrated into the project documentation:
 
-1. **Photo Association (AUD-CRIT-001):** Established. `item_photos` uses dual parentage (`report_id UUID NULL`, `item_id UUID NULL`) enforced by constraint `chk_photo_single_parent`. Photos upload during reporting and atomically transfer to canonical items upon approval without S3 re-uploading.
+1. **Photo Association (AUD-CRIT-001):** Established. `item_photos` uses dual parentage (`report_id UUID NULL`, `item_id UUID NULL`) enforced by constraint `chk_photo_single_parent`. Photos upload during reporting and atomically transfer to canonical items upon approval without storage re-uploading.
 2. **Canonical Item Creation (AUD-CRIT-002):** Established. Approved `found` reports create canonical items (`item_status = 'active'`) and transfer photos. Approved `missing` reports remain inquiry records in `item_reports` and do not create catalog items. Direct desk drop-offs are handled via `POST /api/v1/items` (Admin only).
 3. **Claims Authorization (AUD-CRIT-003):** Established. `GET /api/v1/items/{item_id}/claims` is strictly restricted to `Administrator`. Students access only their own claims via `/users/me/claims` or `/claims/{id}`.
 4. **Internal Staff Notes (AUD-CRIT-004):** Established. Internal staff notes in `claims.review_note` and `claim_status_history.note` are redacted from student responses via separate Pydantic response models (`ClaimStatusHistoryPublicResponse` vs `ClaimStatusHistoryAdminResponse`).
-5. **QR Code Workflow (AUD-CRIT-005):** Established. Automated QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP. QR codes serve as informational reference cards for pickup; physical handover is confirmed manually by staff in the admin portal.
+5. **QR Code Workflow (AUD-CRIT-005):** Established. Automated QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP. QR codes serve as informational reference cards for pickup; handover is confirmed by staff in the admin portal, with the claimant's pickup PIN (added in Phase 2) or manually.
 6. **Implementation Dependencies (AUD-CRIT-006):** Established. Storage and photo ingestion foundation is scheduled in Phase 5, before Reporting in Phase 6.
 7. **Administrator Provisioning:** Established. Invitation-based provisioning during user synchronization; the first administrator is created with `python -m app.cli create-admin`.
 8. **Catalog Visibility:** Established. Students query `item_status = 'active'` only; missing reports and non-active items are excluded.

@@ -191,26 +191,51 @@ def test_readiness_answers_503_quickly_when_the_database_hangs(client, monkeypat
 SAFE_PRODUCTION = dict(
     ENVIRONMENT="production",
     QR_SIGNING_SECRET="x" * 40,
+    PICKUP_PIN_SECRET="p" * 40,
     CLERK_JWKS_URL="https://clerk.lostfound.example-university.edu/.well-known/jwks.json",
     CLERK_SECRET_KEY="sk_live_abc",
     BACKEND_CORS_ORIGINS=["https://lostfound.example-university.edu"],
     DATABASE_URL="postgresql://app:pw@db.internal.example-university.edu:5432/campus?sslmode=require",
-    AWS_S3_BUCKET="campus-lostfound-prod",
-    AWS_REGION="ap-southeast-1",
+    SUPABASE_URL="https://abcdefghijklmnop.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY="sb_secret_" + "k" * 30,
+    SUPABASE_STORAGE_BUCKET="campus-lostfound-prod",
     RESEND_API_KEY="re_abc123",
     EMAIL_FROM="Lost & Found <noreply@lostfound.example-university.edu>",
     _env_file=None,
 )
 
 
+def _jwt(role):
+    import base64
+    import json
+
+    def part(data):
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
+    return f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part({'role': role, 'iss': 'supabase'})}.signature"
+
+
+ANON_JWT, SERVICE_ROLE_JWT = _jwt("anon"), _jwt("service_role")
+
+
 def test_production_config_accepts_a_complete_configuration():
     assert Settings(**SAFE_PRODUCTION).production_problems() == []
 
 
+def test_production_config_accepts_both_supabase_key_formats():
+    assert Settings(**{**SAFE_PRODUCTION, "SUPABASE_SERVICE_ROLE_KEY": SERVICE_ROLE_JWT}).production_problems() == []
+
+
+def test_supabase_key_problems_never_echo_the_key():
+    secret = "sb_publishable_" + "z" * 30
+    problems = " ".join(Settings(**{**SAFE_PRODUCTION, "SUPABASE_SERVICE_ROLE_KEY": secret}).production_problems())
+    assert "publishable" in problems and secret not in problems and "zzzz" not in problems
+
+
 def test_production_config_rejects_unsafe_defaults():
     problems = " ".join(Settings(ENVIRONMENT="production", _env_file=None).production_problems())
-    for setting in ("QR_SIGNING_SECRET", "CLERK_JWKS_URL", "CLERK_SECRET_KEY", "BACKEND_CORS_ORIGINS", "DATABASE_URL",
-                    "RESEND_API_KEY", "EMAIL_FROM"):
+    for setting in ("QR_SIGNING_SECRET", "PICKUP_PIN_SECRET", "CLERK_JWKS_URL", "CLERK_SECRET_KEY", "BACKEND_CORS_ORIGINS", "DATABASE_URL",
+                    "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY", "EMAIL_FROM"):
         assert setting in problems, setting
     assert "dev-only-change-me" not in problems
 
@@ -220,6 +245,11 @@ def test_production_config_rejects_unsafe_defaults():
     [
         ({"DEBUG": True}, "DEBUG"),
         ({"QR_SIGNING_SECRET": "dev-only-change-me"}, "QR_SIGNING_SECRET"),
+        ({"PICKUP_PIN_SECRET": "dev-only-pin-secret-change-me"}, "PICKUP_PIN_SECRET"),
+        ({"PICKUP_PIN_SECRET": "x" * 40}, "must differ from QR_SIGNING_SECRET"),
+        ({"PICKUP_PIN_SECRET_ID": "bad id!"}, "PICKUP_PIN_SECRET_ID"),
+        ({"PICKUP_PIN_PREVIOUS_SECRETS": "old=short"}, "PICKUP_PIN_PREVIOUS_SECRETS"),
+        ({"PICKUP_PIN_PREVIOUS_SECRETS": "1=" + "q" * 40}, "PICKUP_PIN_PREVIOUS_SECRETS"),
         ({"BACKEND_CORS_ORIGINS": ["http://localhost:3000"]}, "BACKEND_CORS_ORIGINS"),
         ({"BACKEND_CORS_ORIGINS": ["https://127.0.0.1"]}, "BACKEND_CORS_ORIGINS"),
         ({"BACKEND_CORS_ORIGINS": ["http://lostfound.example-university.edu"]}, "BACKEND_CORS_ORIGINS"),
@@ -229,9 +259,15 @@ def test_production_config_rejects_unsafe_defaults():
         ({"DATABASE_URL": "postgresql://postgres:postgres@localhost:5432/campus_retrieval"}, "DATABASE_URL"),
         ({"DATABASE_URL": "postgresql://postgres:postgres@db.internal:5432/x"}, "postgres/postgres"),
         ({"DATABASE_URL": "sqlite:///x.db"}, "PostgreSQL"),
-        ({"AWS_S3_BUCKET": ""}, "AWS_S3_BUCKET"),
-        ({"AWS_ACCESS_KEY_ID": "AKIAEXAMPLE"}, "AWS_SECRET_ACCESS_KEY"),
-        ({"AWS_S3_ENDPOINT_URL": "http://localhost:4566"}, "AWS_S3_ENDPOINT_URL"),
+        ({"SUPABASE_URL": ""}, "SUPABASE_URL"),
+        ({"SUPABASE_URL": "http://abcdefghijklmnop.supabase.co"}, "SUPABASE_URL"),
+        ({"SUPABASE_URL": "https://localhost:54321"}, "SUPABASE_URL"),
+        ({"SUPABASE_URL": "https://abcdefghijklmnop.supabase.co/storage/v1"}, "without a path"),
+        ({"SUPABASE_SERVICE_ROLE_KEY": ""}, "SUPABASE_SERVICE_ROLE_KEY"),
+        ({"SUPABASE_SERVICE_ROLE_KEY": "sb_publishable_" + "p" * 30}, "publishable"),
+        ({"SUPABASE_SERVICE_ROLE_KEY": ANON_JWT}, "not a service_role key"),
+        ({"SUPABASE_SERVICE_ROLE_KEY": "not-a-supabase-key"}, "SUPABASE_SERVICE_ROLE_KEY"),
+        ({"SUPABASE_STORAGE_BUCKET": "Bad Bucket!"}, "SUPABASE_STORAGE_BUCKET"),
         ({"RESEND_API_KEY": ""}, "RESEND_API_KEY"),
         ({"EMAIL_FROM": "Campus Lost & Found <no-reply@example.edu>"}, "EMAIL_FROM"),
         ({"RATE_LIMIT_ENABLED": False}, "RATE_LIMIT_ENABLED"),
@@ -259,7 +295,7 @@ def test_deployed_app_refuses_unsafe_config_and_hides_docs(monkeypatch):
     import sys
 
     backend = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLERK_", "AWS_", "RESEND_", "QR_", "DATABASE_URL", "BACKEND_CORS"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLERK_", "SUPABASE_", "RESEND_", "QR_", "PICKUP_", "DATABASE_URL", "BACKEND_CORS"))}
     code = "import app.main as m; print(m.app.openapi_url)"
 
     unsafe = subprocess.run([sys.executable, "-c", code], cwd="/", env={**env, "PYTHONPATH": backend, "ENVIRONMENT": "production"},
@@ -318,7 +354,7 @@ def test_admin_cannot_deactivate_self_or_unknown_user(client, h, users):
     assert client.patch(f"{API}/users/{me}/status", json={"is_active": False, "role": "student"}, headers=h["admin"]).status_code == 422
 
 
-def test_student_deletes_account_and_personal_data_is_anonymised(client, h, users, Session, s3, clerk_deletions):
+def test_student_deletes_account_and_personal_data_is_anonymised(client, h, users, Session, supabase, clerk_deletions):
     item = create_item(client, h["admin"])
     claim = submit_claim(client, h["alice"], item["id"]).json()
     report = submit_report(client, h["alice"], report_type="missing", photo=("a.png", png_bytes(), "image/png")).json()
@@ -330,7 +366,7 @@ def test_student_deletes_account_and_personal_data_is_anonymised(client, h, user
         assert user.email.endswith("@deleted.invalid") and user.first_name is None and user.student_id is None
         assert user.deleted_at is not None and user.is_active is False
         assert db.scalar(select(ItemPhoto).where(ItemPhoto.s3_object_key == key)) is None
-    assert settings.AWS_S3_BUCKET and "Contents" not in s3.list_objects_v2(Bucket=settings.AWS_S3_BUCKET, Prefix=key)
+    assert key not in supabase.objects
     assert client.get(f"{API}/auth/me", headers=h["alice"]).status_code == 403
     assert client.get(f"{API}/claims/{claim['id']}", headers=h["admin"]).json()["claim_status"] == "withdrawn"
     assert clerk_deletions == [users["alice"][0].clerk_user_id]
@@ -438,7 +474,7 @@ def test_no_email_is_sent_to_anonymised_accounts(monkeypatch):
 
 
 
-def test_photo_retention_purges_only_old_resolved_items(client, h, Session, s3):
+def test_photo_retention_purges_only_old_resolved_items(client, h, Session, supabase):
     from datetime import timedelta
 
     from app.services.common import utcnow
@@ -457,7 +493,7 @@ def test_photo_retention_purges_only_old_resolved_items(client, h, Session, s3):
         assert purge_photos(db, execute=True) == 1
         remaining = {p.s3_object_key for p in db.scalars(select(ItemPhoto))}
     assert remaining == {keys[recent["id"]], keys[active["id"]]}
-    assert "Contents" not in s3.list_objects_v2(Bucket=settings.AWS_S3_BUCKET, Prefix=keys[old["id"]])
+    assert keys[old["id"]] not in supabase.objects and keys[recent["id"]] in supabase.objects and keys[active["id"]] in supabase.objects
 
 
 def test_preflight_reports_problems_without_values(monkeypatch, capsys):

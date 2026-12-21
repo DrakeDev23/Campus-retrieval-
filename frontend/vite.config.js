@@ -7,8 +7,8 @@ import react from '@vitejs/plugin-react';
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 
-const SECRET_NAME = /(SECRET|PRIVATE|PASSWORD|TOKEN|API_KEY|ACCESS_KEY|DATABASE)/i;
-const SECRET_VALUE = /^(sk_(test|live)_|re_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,}|postgres(ql)?:\/\/)/;
+const SECRET_NAME = /(SECRET|PRIVATE|PASSWORD|TOKEN|API_KEY|ACCESS_KEY|SERVICE_ROLE|DATABASE)/i;
+const SECRET_VALUE = /^(sk_(test|live)_|sb_secret_|re_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,}|postgres(ql)?:\/\/)/;
 
 
 function checkBuildEnv(mode, env) {

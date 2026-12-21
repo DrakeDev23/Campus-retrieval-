@@ -19,6 +19,7 @@ import { formatTimestamp } from '../items/format';
 import ClaimMessagesThread from './ClaimMessagesThread';
 import ClaimStatusBadge, { CLAIM_STATUS_HELP } from './ClaimStatusBadge';
 import ClaimTimeline from './ClaimTimeline';
+import PickupPinCard from './PickupPinCard';
 import QrPickupCard from './QrPickupCard';
 
 export default function ClaimDetailPage() {
@@ -79,8 +80,8 @@ export default function ClaimDetailPage() {
               <h2 className="text-xl font-extrabold text-emerald-900">Your claim has been approved!</h2>
               <p className="mt-1.5 text-sm font-medium text-emerald-800 leading-relaxed">
                 {isClaimant 
-                  ? 'Visit the Campus Security Desk with your Student ID to collect your item. Show the QR code or reference number below.'
-                  : 'Item is awaiting pickup. Verify student ID and reference code before handover.'}
+                  ? 'Visit the Campus Security Desk with your Student ID to collect your item. Generate your pickup PIN below and give it to staff at the desk.'
+                  : 'Item is awaiting pickup. Verify student ID, then enter the pickup PIN from the student in the Handover tab.'}
               </p>
             </div>
           </div>
@@ -107,6 +108,7 @@ export default function ClaimDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start">
         <div className="space-y-6">
+          {isClaimant && (approved || claim.claim_status === CLAIM_STATUS.CLOSED) && <PickupPinCard claimId={claim.id} claimStatus={claim.claim_status} />}
           {approved && (isClaimant || isAdmin) && <QrPickupCard claimId={claim.id} />}
 
           <section className={`${cardPadded} space-y-4`} aria-labelledby="claim-message-heading">

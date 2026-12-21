@@ -4,17 +4,16 @@
   behaviour (row locks, migrations) live in test_postgres.py and use TEST_DATABASE_URL.
 - Auth: get_clerk_user_id is overridden so "Authorization: Bearer test:<clerk_id>" acts as a
   verified Clerk token. Clerk verification itself is covered by test_auth.py.
-- S3: moto's in-memory AWS. Resend: notifications.deliver is captured, never sent.
+- Storage: an in-memory Supabase Storage (tests/fake_supabase.py) behind the real HTTP client.
+  Resend: notifications.deliver is captured, never sent.
 """
 
 import struct
 import zlib
 
-import boto3
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-from moto import mock_aws
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -26,6 +25,7 @@ from app.main import app
 from app.models.user import User
 from app.services import email as notifications
 from app.services import storage
+from tests.fake_supabase import FakeSupabase
 
 BUCKET = "test-bucket"
 
@@ -67,17 +67,16 @@ def _reset_rate_limits():
 
 
 @pytest.fixture
-def s3():
-    with mock_aws():
-        storage.reset_s3_client()
-        old = (settings.AWS_S3_BUCKET, settings.AWS_REGION, settings.AWS_S3_ENDPOINT_URL, settings.AWS_ACCESS_KEY_ID, settings.AWS_SECRET_ACCESS_KEY)
-        settings.AWS_S3_BUCKET, settings.AWS_REGION, settings.AWS_S3_ENDPOINT_URL = BUCKET, "us-east-1", ""
-        settings.AWS_ACCESS_KEY_ID, settings.AWS_SECRET_ACCESS_KEY = "testing", "testing"
-        client = boto3.client("s3", region_name="us-east-1")
-        client.create_bucket(Bucket=BUCKET)
-        yield client
-        (settings.AWS_S3_BUCKET, settings.AWS_REGION, settings.AWS_S3_ENDPOINT_URL, settings.AWS_ACCESS_KEY_ID, settings.AWS_SECRET_ACCESS_KEY) = old
-        storage.reset_s3_client()
+def supabase(monkeypatch):
+    """The private storage bucket, in memory. `supabase.objects` maps key -> StoredObject."""
+    fake = FakeSupabase(BUCKET)
+    monkeypatch.setattr(settings, "SUPABASE_URL", "https://testproject.supabase.co")
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_ROLE_KEY", fake.service_key)
+    monkeypatch.setattr(settings, "SUPABASE_STORAGE_BUCKET", BUCKET)
+    monkeypatch.setattr(storage, "_transport", fake.transport)
+    storage.reset_client()
+    yield fake
+    storage.reset_client()
 
 
 @pytest.fixture
@@ -115,7 +114,7 @@ def _fake_clerk_user_id(request: Request) -> str:
 
 
 @pytest.fixture
-def client(Session, s3, emails, monkeypatch):
+def client(Session, supabase, emails, monkeypatch):
     from app.core import database
 
 

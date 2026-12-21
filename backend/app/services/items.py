@@ -15,7 +15,7 @@ from app.models.item_photo import ItemPhoto
 from app.models.user import User
 from app.schemas.common import Page
 from app.schemas.item import ItemAdminDetail, ItemAdminSummary, ItemCreate, ItemDetail, ItemStatusUpdate, ItemSummary, ItemUpdate
-from app.services import email as notifications, photos, privacy, storage
+from app.services import authz, email as notifications, photos, privacy, storage
 from app.services.common import escape_like, is_admin, lock_row, not_found, unprocessable, users_by_id, utcnow
 
 _MANUAL_TRANSITIONS = {
@@ -204,6 +204,8 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
             select(Claim).where(Claim.item_id == item.id, Claim.claim_status.in_(affected)).with_for_update()
         )
     )
+    for claim in claims:  # nothing has been changed yet; refuse before touching any of them
+        authz.forbid_own_claim(admin, claim, action="item_status_change")
     for claim in claims:
         db.add(
             ClaimStatusHistory(
@@ -243,7 +245,7 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
 
 
 def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None) -> ItemPhoto:
-    with photos.s3_compensation() as uploaded:
+    with photos.storage_compensation() as uploaded:
         item = visible_item(db, admin, item_id, lock=True)
         photo = photos.add_photo(db, image, uploaded, item=item, make_primary=make_primary)
         db.commit()

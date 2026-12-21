@@ -13,7 +13,7 @@ The database supports the following core functions:
 - item report submissions for found or missing items
 - claim submission and administrative review
 - claim-specific private communication
-- item photo metadata storage for files hosted in AWS S3
+- item photo metadata storage for files hosted in Supabase Storage
 - audit tracking of claim status changes
 
 This document distinguishes between the logical entities used in the system and the final database schema to be confirmed during implementation. In keeping with the architecture specification, the database remains a PostgreSQL-based relational design that is accessed through SQLAlchemy ORM and the FastAPI backend.
@@ -34,7 +34,7 @@ The design follows several guiding principles:
 - normalized relational design with clear entity boundaries
 - separation of canonical item data from historical report and claim data
 - explicit auditability for claim decisions and status changes
-- secure reference management for AWS S3 image objects
+- secure reference management for Supabase Storage image objects
 - consistent ownership and authorization boundaries across user, claim, and report records
 - minimal use of JSONB; relational columns are preferred where a structured schema is available
 
@@ -53,7 +53,7 @@ The database supports a relational domain model centered on four major operation
 
 The database design separates the canonical item catalog from the reporting and claim workflows. This separation is important because a report is a user-submitted event, while an item is the maintained system record that represents the object and its current status.
 
-The design also separates storage of image files from the persistence of their metadata. In the proposed architecture, AWS S3 stores image binary content, while PostgreSQL stores the metadata required to locate and reference those files. This keeps the database relational and avoids storing large binary payloads directly in PostgreSQL.
+The design also separates storage of image files from the persistence of their metadata. In the proposed architecture, Supabase Storage stores image binary content, while PostgreSQL stores the metadata required to locate and reference those files. This keeps the database relational and avoids storing large binary payloads directly in PostgreSQL.
 
 This architecture supports the following high-level operations:
 
@@ -88,7 +88,7 @@ The following entities are considered essential to the architecture and are ther
 - claims: stores claim submissions and verification outcomes
 - claim_messages: stores private claim conversations
 - claim_status_history: stores the status change timeline for claims
-- item_photos: stores S3 object metadata for item images
+- item_photos: stores storage object metadata for item images
 
 > (assumed) The exact table names and relationships may evolve during implementation, but the proposed entities remain aligned with the current architecture.
 
@@ -234,14 +234,14 @@ Purpose: Maintains an append-only audit trail for claim lifecycle transitions. I
 | id | UUID | PRIMARY KEY | Unique photo metadata identifier |
 | item_id | UUID | NULL, FOREIGN KEY -> items(id) ON DELETE CASCADE | Canonical item parent (set when approved or logged directly) |
 | report_id | UUID | NULL, FOREIGN KEY -> item_reports(id) ON DELETE CASCADE | Report parent (set upon report submission) |
-| s3_object_key | VARCHAR(512) | NOT NULL, UNIQUE | Storage key in AWS S3 (e.g. `reports/{id}/{uuid}.jpg`) |
+| s3_object_key | VARCHAR(512) | NOT NULL, UNIQUE | Storage key in Supabase Storage (e.g. `reports/{id}/{uuid}.jpg`) |
 | original_filename | VARCHAR(255) | NULL | Client-submitted filename (sanitized) |
 | mime_type | VARCHAR(128) | NOT NULL | Validated MIME type (`image/jpeg`, `image/png`, `image/webp`) |
 | file_size_bytes | BIGINT | NOT NULL | File size in bytes (max 5 MB) |
 | uploaded_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Upload timestamp |
 | is_primary | BOOLEAN | NOT NULL, DEFAULT false | Designates primary catalog display image |
 
-Purpose: Stores metadata for photographs stored in AWS S3. Supports photo ingestion during initial report submission (`report_id`) and seamless transfer to canonical item records (`item_id`) upon approval without re-uploading S3 objects.
+Purpose: Stores metadata for photographs stored in Supabase Storage. Supports photo ingestion during initial report submission (`report_id`) and seamless transfer to canonical item records (`item_id`) upon approval without re-uploading storage objects.
 
 Parentage Constraint:
 A photo must belong to exactly one parent entity at any time, enforced by a database CHECK constraint:
@@ -569,22 +569,22 @@ This requirement directly supports BOLA / IDOR mitigation. Even when a malicious
 
 ---
 
-## 12. AWS S3 Photo Metadata Integration
+## 12. Supabase Storage Photo Metadata Integration
 
-The architecture stores item photos in AWS S3, not in PostgreSQL. The relational database stores metadata that references those files. This design preserves the relational database while handling media files more efficiently and scalably.
+The architecture stores item photos in Supabase Storage, not in PostgreSQL. The relational database stores metadata that references those files. This design preserves the relational database while handling media files more efficiently and scalably.
 
 The proposed item_photos table stores:
 
 - item_photo identifier
 - associated item identifier
-- S3 object key
+- storage object key
 - original filename, if needed
 - MIME type
 - file size in bytes
 - upload timestamp
 - primary image flag
 
-The database must not store AWS access keys, secret keys, or long-lived credentials. Those values remain outside the database and are managed through environment variables or a secure secret-management solution. The item_photos table is only the metadata layer; the binary object remains in S3.
+The database must not store the Supabase service role key or other long-lived credentials. Those values remain outside the database and are managed through environment variables or a secure secret-management solution. The item_photos table is only the metadata layer; the binary object remains in S3.
 
 ---
 
@@ -620,7 +620,7 @@ The system uses standard PostgreSQL `READ COMMITTED` transaction isolation augme
    - Inserts row into `items`.
    - Transfers attached photo metadata in `item_photos` (`SET item_id = :item_id, report_id = NULL`).
    - Updates `item_reports` (`SET item_id = :item_id, report_status = 'approved'`).
-   - If any step fails, the entire transaction rolls back; the S3 object remains intact in object storage.
+   - If any step fails, the entire transaction rolls back; the storage object remains intact in object storage.
 2. **Claim Approval & Competing Claims Resolution:**
    - Locks the canonical item row via `SELECT * FROM items WHERE id = :item_id FOR UPDATE`.
    - Checks that `item_status == 'active'` and the target claim is `pending_review`.
@@ -636,13 +636,14 @@ The system uses standard PostgreSQL `READ COMMITTED` transaction isolation augme
 
 The following design decisions are formally established:
 
-- **Photo Entity Relationship (AUD-CRIT-001):** Established. `item_photos` supports dual parentage (`report_id` during initial submission, transferred atomically to `item_id` upon approval) enforced by a CHECK constraint ensuring exactly one parent at a time. S3 objects are preserved without re-upload.
+- **Photo Entity Relationship (AUD-CRIT-001):** Established. `item_photos` supports dual parentage (`report_id` during initial submission, transferred atomically to `item_id` upon approval) enforced by a CHECK constraint ensuring exactly one parent at a time. storage objects are preserved without re-upload.
 - **Report Promotion and Canonical Items (AUD-CRIT-002):** Established. Approved found reports create canonical items (`items`). Approved missing reports remain inquiry records in `item_reports` and do not generate claimable items.
 - **Competing Claims Policy (AUD-CRIT-003):** Established. Multiple simultaneous pending claims are permitted on an active item. Approving one claim auto-rejects all other competing pending claims via a locked database transaction.
 - **Internal Staff Notes Protection (AUD-CRIT-004):** Established. Notes in `claims.review_note` and `claim_status_history.note` represent internal staff review rationale and are redacted in student-facing response models.
 - **Administrator Provisioning:** Established. Administrators are provisioned through invitations (`admin_invitations`) or `python -m app.cli create-admin`, never from client-controlled claims.
 - **Search Visibility:** Established. Public and student queries filter strictly for `item_status = 'active'`. Non-active items and missing reports are excluded.
-- **QR Code Workflow (AUD-CRIT-005):** Scope Decision. QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP release. Physical item handover is managed directly by staff in the admin portal.
+- **QR Code Workflow (AUD-CRIT-005):** Scope Decision. QR redemption (`POST /api/v1/claims/redeem`) is deferred. Physical item handover is managed by staff in the admin portal, with the claimant's pickup PIN or by manual confirmation.
+- **Pickup PIN (Phase 2, migrations 0004 and 0005):** `pickup_pins` and `pickup_pin_attempts` store a salted, keyed hash of the counter PIN, the failed-attempt counter and lockout time, and a log of every verification attempt. A composite foreign key `(claim_id, item_id) -> claims(id, item_id)` (unique index `uq_claims_id_item`) guarantees that a PIN's item is its claim's item. See `api-design.md` section 19.
 - **Operational Policies Deferred to Deployment:** Automated data retention schedules (purging resolved items and historical claim messages after N semesters) and database backup rotation policies are operational tasks deferred to production deployment configuration.
 
 ---
@@ -651,6 +652,6 @@ The following design decisions are formally established:
 
 The proposed PostgreSQL database design for the Item Finder / Campus Lost-and-Found Retrieval System is a normalized relational model that supports item reporting, search, claim processing, communication, and photo management. The design preserves the separation between user identity, canonical item records, report submissions, claim records, and audit history, which is critical for both system clarity and operational integrity.
 
-The architecture consistently separates storage of relational records from storage of item image files, with AWS S3 handling media objects and PostgreSQL storing metadata and references. The design also treats claim and report status management separately from item lifecycle management, which prevents ambiguous operational states and supports a stronger audit trail.
+The architecture consistently separates storage of relational records from storage of item image files, with Supabase Storage handling media objects and PostgreSQL storing metadata and references. The design also treats claim and report status management separately from item lifecycle management, which prevents ambiguous operational states and supports a stronger audit trail.
 
 This document provides the database specification needed to guide the subsequent implementation of PostgreSQL tables, SQLAlchemy models, and migration planning. The design is implemented as described. There is no table or column for free-form item attributes (colour, brand, model): they belong in `description`.

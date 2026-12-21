@@ -2,13 +2,13 @@
 
 ## 1. Introduction
 
-This document defines the proposed security design for the Item Finder / Campus Lost-and-Found Retrieval System. It is the security specification for an undergraduate capstone project. Section 20 records which controls are implemented and tested, which depend on configuration, and which are known limitations. Nothing here has been verified against live Clerk, AWS S3 or Resend.
+This document defines the proposed security design for the Item Finder / Campus Lost-and-Found Retrieval System. It is the security specification for an undergraduate capstone project. Section 20 records which controls are implemented and tested, which depend on configuration, and which are known limitations. Nothing here has been verified against live Clerk, Supabase Storage or Resend.
 
 The security design is based on the authoritative project documentation for the system architecture, database design, API design, and module design. It remains consistent with the established technology stack and workflows:
 
 - Frontend: ReactJS, React Router DOM, TanStack Query
 - Backend: Python, FastAPI, Pydantic, SQLAlchemy ORM
-- Database and storage: PostgreSQL on Neon, AWS S3 for item photographs
+- Database and storage: PostgreSQL on Neon, Supabase Storage for item photographs
 - External services: Clerk for authentication, Resend for email notifications
 
 This document identifies the primary security objectives, sensitive assets, threats, required controls, and testing strategy for the system. It also distinguishes between mandatory requirements and optional recommendations that require project approval before implementation.
@@ -43,7 +43,7 @@ Accountability ensures that actions such as report decisions, claim approvals, a
 Privacy protects sensitive information such as claim activity, private communications, and item images from exposure beyond the authorized workflow. Privacy is especially important because the system handles student records and claim-related interactions in a campus environment.
 
 ### 2.8 Data Protection
-Data protection covers user-related data, item records, claim content, and stored photo metadata. This includes secure storage, proper handling of S3 metadata, minimizing unnecessary disclosure in email notifications, and protecting secrets such as credentials and API keys.
+Data protection covers user-related data, item records, claim content, and stored photo metadata. This includes secure storage, proper handling of storage metadata, minimizing unnecessary disclosure in email notifications, and protecting secrets such as credentials and API keys.
 
 ---
 
@@ -60,11 +60,11 @@ The following assets are relevant to the system. The classification reflects the
 | Claim records | Student claims against items and related review outcomes | High | Enforce ownership checks, role restrictions, and audit history |
 | Private claim messages | Claim-specific communication between students and administrators | High | Restrict to authorized claim participants and require claim-level authorization |
 | Claim status history | Timeline of claim state transitions | High | Maintain immutability or controlled write access for audit integrity |
-| Item photographs | Image file metadata and S3 object references | Medium to High | Validate file content, restrict access, and protect S3 object metadata |
+| Item photographs | Image file metadata and storage object references | Medium to High | Validate file content, restrict access, and protect storage object metadata |
 | QR references | QR payloads or encoded references for claim or item workflows | Medium | Do not expose sensitive data and validate server-side if used for redemption |
 | Administrative operations | Moderation, approval, item status updates, and claim review actions | High | Require explicit admin authorization and log relevant events |
 | Database credentials | Credentials used to connect to PostgreSQL | High | Keep in environment variables or secure secret storage; never expose to frontend |
-| AWS S3 credentials | Credentials used to access object storage | High | Keep server-side only; do not expose to frontend or public clients |
+| Supabase Storage credentials | Credentials used to access object storage | High | Keep server-side only; do not expose to frontend or public clients |
 | Resend API credentials | Email service credentials | High | Keep server-side only; restrict blast radius and protect secret handling |
 | Application configuration and secrets | Internal settings, environment values, and tokens | High | Store securely; avoid logging; protect against accidental disclosure |
 
@@ -96,7 +96,7 @@ The following scenarios are directly relevant to the system requirements describ
 - An unauthorized user modifies item status.
 - An attacker submits false found-item or missing-item reports.
 - A malicious or oversized photo upload is accepted.
-- AWS S3 or Resend credentials are exposed.
+- Supabase Storage or Resend credentials are exposed.
 - Unauthorized administrative operations are attempted.
 - Search or submission endpoints are abused for spam.
 - QR references are manipulated or accessed without authorization.
@@ -241,17 +241,17 @@ Role checks alone are insufficient. Resource-level authorization must validate w
 - Only the verified claimant student and authorized administrators may access a claim message thread.
 - Direct object references must be validated against `claim.claimant_user_id == current_user.id` or administrator role.
 
-#### Item Photographs and Private S3 Access
+#### Item Photographs and Private Storage Access
 - Uploaded files are validated for size (<= 5 MB), allowed MIME types (`image/jpeg`, `image/png`, `image/webp`), and binary magic bytes.
-- S3 buckets remain strictly private; no public bucket read access is permitted.
-- Image viewing is served via short-lived AWS S3 Presigned GET URLs generated by the backend for authorized callers.
-- Photos attach to `item_reports` (`report_id`) upon initial submission and transfer association to `items` (`item_id`) upon approval without re-uploading S3 objects.
+- The storage bucket remains strictly private; no public bucket read access is permitted.
+- Image viewing is served via short-lived Supabase Storage signed URLs generated by the backend for authorized callers.
+- Photos attach to `item_reports` (`report_id`) upon initial submission and transfer association to `items` (`item_id`) upon approval without re-uploading storage objects.
 
-#### QR References (Redemption Deferred)
+#### QR References and Pickup PIN
 - QR generation is restricted to verified claims (`claim_status == 'approved'`) and authorized claimants.
 - QR payloads use non-sensitive, cryptographically signed identifiers.
 - Possession of a QR code alone does not establish ownership; staff must physically verify student identity.
-- Automated QR redemption is deferred from the initial MVP release. Handover is recorded directly by staff in the admin portal.
+- Automated QR redemption is deferred. The item is released against a pickup PIN that the claimant generates and the administrator enters (section 12.6), or, as a fallback, by the administrator confirming the handover manually.
 
 ### 6.5 BOLA / IDOR Prevention
 
@@ -307,6 +307,18 @@ The backend must verify ownership or valid participation before allowing access 
 - private claim message threads
 - item photo metadata associated with a particular item
 - any object where the user is not allowed to view or modify the full resource
+
+### 7.3a Administrator Scope and Separation of Duties
+Every active administrator may read and act on every claim: the application has no department or custody scoping (it is a documented Phase 2 option, not built). The one object-level rule for administrators is **separation of duties**. An account that is both administrator and claimant (a student with an open claim who is later promoted) can read its own claim but cannot act as staff on it. `services/authz.py::forbid_own_claim` refuses with 403 (`details.reason = "own_claim"`) and writes an `own_claim_refused` audit line, before any lock is taken or any change is made, in these places:
+
+| Operation | Refused when |
+|---|---|
+| `PATCH /claims/{id}/review` | the claim is the actor's, or approving it would auto-reject a competing claim that is the actor's |
+| `POST /claims/{id}/pickup-pin/verify` | the claim is the actor's (refused before the PIN is hashed, so no attempt is recorded) |
+| `PATCH /items/{id}/status` | any claim the change would approve, close, reject or revoke is the actor's |
+| `POST /claims/{id}/messages` | the actor is an administrator and the claim is theirs |
+
+Reading the claim, its history, messages, QR card and PIN status stays allowed. Promotion of a user with open claims is allowed: it is not blocked and claims are not withdrawn, but the audit record carries `open_claims=<n>` (pending plus approved). Another administrator handles the claim as usual. Known gaps: an administrator can still reject (not approve) a competitor's claim on an item where they hold a pending claim themselves, and a promoted claimant cannot withdraw their own claim (withdrawal is student-only), so another administrator has to reject it.
 
 ### 7.4 Pydantic Validation
 The API must validate all request data with Pydantic. Validation should cover:
@@ -397,7 +409,7 @@ Transaction boundaries must be enforced for operations where multiple records mu
 
 - claim approval with item status update
 - report approval with item creation or update
-- photo metadata persistence after S3 upload
+- photo metadata persistence after storage upload
 
 If one part of the workflow fails, the system must avoid leaving the database in a partial or inconsistent state.
 
@@ -414,7 +426,7 @@ The database layer should not expose internal database errors to clients. Instea
 
 ---
 
-## 9. File Upload and AWS S3 Security
+## 9. File Upload and Supabase Storage Security
 
 The architecture requires backend-mediated item photo uploads. The security workflow must be as follows:
 
@@ -424,7 +436,7 @@ The architecture requires backend-mediated item photo uploads. The security work
 4. Validate allowed file types.
 5. Inspect actual file content instead of trusting the filename or Content-Type header alone.
 6. Generate safe object keys.
-7. Upload the validated file to S3.
+7. Upload the validated file to the private Supabase Storage bucket.
 8. Store the object reference and metadata in PostgreSQL.
 9. Return an appropriate response.
 
@@ -434,7 +446,7 @@ The backend must validate:
 - upload size limits: max 5 MB per file
 - allowed image extensions and types: `image/jpeg`, `image/png`, `image/webp`
 - actual file content via binary magic bytes inspection (e.g. `\xFF\xD8\xFF` for JPEG, `\x89PNG` for PNG, `RIFF...WEBP` for WebP)
-- sanitized server-generated S3 object keys (e.g. `reports/{report_id}/{uuid}.jpg`), rejecting client-supplied paths to prevent directory traversal
+- sanitized server-generated storage object keys (e.g. `reports/{report_id}/{uuid}.jpg`), rejecting client-supplied paths to prevent directory traversal
 - verification that declared MIME types match verified magic bytes
 
 The filename and Content-Type header must never be considered authoritative proof that the file is safe. The system inspects actual binary content before upload.
@@ -446,20 +458,28 @@ Uploads are rejected with HTTP 413 or 415 if they exceed 5 MB, contain malicious
 Attackers may upload files with misleading names (e.g., `image.php.jpg`) or fake Content-Type headers. The backend strictly ignores client filename values when generating storage keys, assigning secure random UUID-based keys.
 
 ### 9.4 Unauthorized Photo Access and Private Presigned Delivery
-AWS S3 objects remain strictly private. Direct public access to S3 buckets is prohibited. The backend enforces resource authorization before generating short-lived AWS S3 Presigned GET URLs (15-minute expiration) for authorized callers:
-- Students can access presigned photo URLs only for active catalog items or their own submitted reports.
-- Administrators can access presigned URLs for all photos.
+Supabase Storage objects remain strictly private. Direct public access to the bucket is prohibited, and the bucket has no storage policies, so only the backend (service role key) can read or write it. The backend enforces resource authorization before generating short-lived Supabase Storage signed URLs (15-minute expiration) for authorized callers:
+- Students can access signed photo URLs only for active catalog items or their own submitted reports.
+- Administrators can access signed URLs for all photos.
 
 ### 9.5 Photo Association Transfer Security
 Photos uploaded during report submission attach initially to `item_reports` (`report_id`). When an administrator approves a found report:
 - Photo metadata updates atomically to `item_id = item.id, report_id = NULL` within the database transaction.
-- The binary object in S3 remains unchanged, completely avoiding re-upload risks or duplicate media bloat.
+- The binary object in storage remains unchanged, completely avoiding re-upload risks or duplicate media bloat.
 
-### 9.6 AWS Credential Protection
-AWS credentials remain strictly server-side. They are never exposed to the frontend, stored in client bundles, or embedded in source code.
+### 9.6 Supabase Service Role Key Protection
+The Supabase service role key (`SUPABASE_SERVICE_ROLE_KEY`) bypasses Row Level Security and has full access to every bucket in the project, so it is the most sensitive storage credential. It stays strictly server-side: it lives only in the backend's environment or secret store, is sent only from the backend to Supabase over HTTPS, and is never exposed to the frontend, stored in client bundles, logged, or embedded in source code. Controls:
+- the frontend build refuses any `VITE_*` variable whose name contains `SERVICE_ROLE` or whose value is an `sb_secret_` key, and the bundle scan fails on the variable name, on `sb_secret_`, and on any JWT whose `role` claim is `service_role`;
+- the backend refuses to start in staging or production unless the key is a secret key (`sb_secret_...`) or a legacy JWT with `role = service_role`: a publishable or anon key is rejected, and the error never prints the key;
+- browsers only ever receive a signed URL (15 minutes by default), never a key;
+- the bucket is private with no public access and no policies on `storage.objects`; `python -m app.maintenance check-storage` verifies this end to end (bucket not public, signed URL works, unsigned and public URLs are refused, deleted object is gone);
+- use a dedicated Supabase project for this system, so the key grants access to nothing else, and rotate the key from the Supabase dashboard if it may have leaked (set the new value and restart the API; existing signed URLs stop working at their expiry).
+
+### 9.6a Storage provider
+Photos are stored in Supabase Storage (replacing AWS S3, chosen to avoid per-request cloud costs for students). The backend uses the Supabase Storage REST API over `httpx`: upload (`x-upsert: false`, never overwrites), delete, and signed URLs (single and batch). Supabase encrypts storage at rest, so the application sets no encryption or ACL headers. The database column that holds the object key is still called `s3_object_key` (and appears under that name in the API for administrators); renaming it would need a migration for no functional gain.
 
 ### 9.7 Safe Object Deletion and Orphan Cleanup
-When an item or report is deleted or a photo is removed, the backend ensures both PostgreSQL metadata and S3 binary objects are deleted together. If a database failure occurs after an S3 upload, the backend catches the error and issues an immediate compensation delete to S3 to prevent orphaned files.
+When an item or report is deleted or a photo is removed, the backend ensures both PostgreSQL metadata and storage binary objects are deleted together. If a database failure occurs after an storage upload, the backend catches the error and issues an immediate compensation delete to storage to prevent orphaned files.
 
 ---
 
@@ -525,11 +545,22 @@ The QR reference uses a server-signed payload (e.g. HMAC-SHA256 signature over c
 ### 12.3 QR Possession Is Not Ownership
 Possession of a QR code alone does not establish ownership. Physical verification of claimant identity against student ID and the claim record by campus staff is required before physical handover.
 
-### 12.4 Scope Boundary: Automated Redemption Deferred
-Automated QR scanning and cryptographic redemption (`POST /api/v1/claims/redeem`) is explicitly **deferred** from the initial MVP release. In the MVP, physical item handover is confirmed directly by administrators within the web portal (`PATCH /api/v1/items/{item_id}/status` to `resolved`).
+### 12.4 Scope Boundary: Automated QR Redemption Deferred
+Automated QR scanning and cryptographic redemption (`POST /api/v1/claims/redeem`) remains **deferred**. Handover is recorded in one of two ways: by verifying the claimant's pickup PIN (section 12.6), or by an administrator confirming it manually with `PATCH /api/v1/items/{item_id}/status` set to `resolved`. Both close the claim and resolve the item.
 
 ### 12.5 Generation Access Control
 Only authenticated claimants whose claims have reached `claim_status = 'approved'` and administrators with claim oversight may generate or retrieve the QR reference card. Requests for unapproved claims are rejected with HTTP 403 Forbidden.
+
+### 12.6 Pickup PIN Handover Verification
+- **Generation:** a 6-digit PIN from `secrets.randbelow`, created only when the claimant asks, for a claim that is `approved` with the item `claimed`. It is returned once and is never retrievable through any endpoint. Administrators never see it.
+- **Storage:** only a salted scrypt digest, further keyed with HMAC-SHA256 under `PICKUP_PIN_SECRET`, in `pickup_pins.pin_hash`. The stored value records the key id that made it. The PIN is never written to logs, the attempt table, error bodies or any cache (`Cache-Control: no-store` applies to the whole API).
+- **Secret handling:** `PICKUP_PIN_SECRET` is separate from `QR_SIGNING_SECRET`. Generate it with `python -c "import secrets; print(secrets.token_urlsafe(48))"`, keep it in the secret store or environment, never in the repository or the frontend bundle (`check-bundle` scans for the name). Deployed environments refuse to start with the default, a value under 32 characters, or the QR secret.
+- **Rotation:** set a new `PICKUP_PIN_SECRET` and a new `PICKUP_PIN_SECRET_ID`, and move the old pair into `PICKUP_PIN_PREVIOUS_SECRETS` (`id=secret`, comma separated). New PINs use the new key, outstanding PINs keep verifying with the old one, so a routine rotation invalidates nothing. Remove an old pair only after `PICKUP_PIN_TTL_HOURS` (72 by default) have passed since the rotation, because every PIN expires by then. Removing it earlier makes the affected PINs fail verification: the failure is logged as a configuration error (`key id ... is not configured`), the PIN is refused, and the student generates a new one. Hashes written before key ids existed are verified with `QR_SIGNING_SECRET`, so do not rotate the QR secret before those PINs have expired.
+- **Brute-force control:** five wrong PINs lock that claim for 30 seconds, stored on the PIN row, so the lock holds across requests, workers and restarts. While locked, even the correct PIN is refused. The failed-attempt count and a running lockout carry over when the claimant replaces the PIN, so regenerating never grants extra attempts. The per-user rate limit applies on top.
+- **Single use and concurrency:** the item, claim and PIN rows are locked in that order. Redemption is a conditional update backed by unique indexes (one open and one redeemed PIN per claim). The slow hash runs before the locks are taken and is used only if the PIN row is unchanged once the locks are held. Claim closure, item resolution, PIN redemption, the status-history row and the attempt row commit in one transaction. The response and the e-mail are built before the commit, so a failure there rolls everything back instead of reporting an error for a handover that happened.
+- **Authorization:** only the claimant may generate a PIN. Only an administrator may verify, for the claim named in the URL, so a PIN cannot release a different claim. Any active administrator may verify any claim, because the application has no per-administrator or department scoping.
+- **Audit:** every attempt is stored in `pickup_pin_attempts` (claim, PIN row, administrator, outcome, time) and written to the `app.audit` log as IDs and outcomes only. Retention: `python -m app.maintenance purge-pin-attempts --execute` (Compose service `retention-pin-attempts`, profile `ops`) deletes rows that are not `success` and are older than `PICKUP_PIN_ATTEMPT_RETENTION_DAYS` (default 90). `success` rows are kept, at most one per claim. Schedule it externally like `purge-photos`.
+- **E-mail:** the handover notice is best-effort. It is sent by a background task only after the transaction has committed, bounded retries, no durable queue. A provider outage loses the notice but never changes or fails the handover. This is the same limitation as every other notification (section 20).
 
 ---
 
@@ -627,7 +658,7 @@ Criteria:
 | SEC-005 | False or abusive report submission | High | Medium | High | Validate payloads, enforce rate limiting, and maintain administrator review workflow |
 | SEC-006 | QR reference misuse | Medium | Medium | Medium | Do not expose sensitive data in QR payloads; validate server-side if redemption is implemented |
 | SEC-007 | Email notification leakage | Low to Medium | Medium | Medium | Keep content minimal, server-side, and tied to legitimate application events |
-| SEC-008 | External credential exposure | Low | High | High | Keep AWS, Resend, and database secrets server-side only; avoid frontend exposure |
+| SEC-008 | External credential exposure | Low | High | High | Keep the Supabase service role key, Resend, and database secrets server-side only; avoid frontend exposure |
 | SEC-009 | Search or API spam abuse | Medium | Medium | Medium | Apply request throttling, pagination limits, and graceful validation |
 | SEC-010 | Insecure access to admin functions | Low to Medium | High | High | Require admin role checks on every admin endpoint and validate the target resource |
 
@@ -710,8 +741,8 @@ All testing should verify the real application behavior through the actual backe
 | SEC-004 | Require valid transitions for item, report, and claim status changes | Item Management, Claim Submission and Verification, Administrative Management | items, item_reports, claims, claim_status_history | High |
 | SEC-005 | Validate incoming request payloads and reject malformed objects | All modules | All API endpoints | High |
 | SEC-006 | Prevent BOLA / IDOR access via object ID tampering (including /items/{id}/claims admin restriction) | All protected modules | items, reports, claims, claim_messages, item_photos | High |
-| SEC-007 | Validate file size (<= 5MB), MIME type, and binary magic bytes before S3 upload | Item Photo Management | /api/v1/reports/{id}/photos, /api/v1/items/{id}/photos | High |
-| SEC-008 | Protect S3 object references via private buckets and short-lived Presigned GET URLs | Item Photo Management | item_photos | High |
+| SEC-007 | Validate file size (<= 5MB), MIME type, and binary magic bytes before storage upload | Item Photo Management | /api/v1/reports/{id}/photos, /api/v1/items/{id}/photos | High |
+| SEC-008 | Protect storage object references via private buckets and short-lived signed URLs | Item Photo Management | item_photos | High |
 | SEC-009 | Ensure private claim communication remains inaccessible outside authorized claim context | Private Claim Communication | claim_messages, /api/v1/claims/{claim_id}/messages | High |
 | SEC-010 | Protect admin-only moderation endpoints and prevent privilege escalation via backend bootstrap | Administrative Management, Auth & User Mgmt | /api/v1/reports/{id}/review, /api/v1/claims/{id}/review, /api/v1/items | High |
 | SEC-011 | Keep Resend credentials and notification flow server-side only; omit staff notes | Email Notification | Resend integration | High |
@@ -729,11 +760,11 @@ The following security architecture decisions are formally established:
 - **BOLA / IDOR Enforcement on Claims:** Established. `GET /api/v1/items/{item_id}/claims` is strictly restricted to administrators. Student callers receive HTTP 403 Forbidden.
 - **Internal Staff Notes Redaction:** Established. Response models apply field-level authorization: internal staff review notes are omitted from student responses and visible only to administrators.
 - **Administrator Provisioning:** Established. Administrator roles are provisioned exclusively through an administrator invitation (created on the Administrators page, or for the first administrator with `python -m app.cli create-admin --email <email>`) or database administration, never from client claims or public Clerk metadata.
-- **Private Media Delivery:** Established. AWS S3 buckets are private. Photos are rendered via short-lived AWS S3 Presigned GET URLs generated by the backend.
+- **Private Media Delivery:** Established. The Supabase Storage bucket are private. Photos are rendered via short-lived Supabase Storage signed URLs generated by the backend.
 - **Dual-Parent Photo Transfer:** Established. Photos ingest with `report_id` and transfer to `item_id` upon approval without re-upload.
 - **Competing Claim Concurrency:** Established. Approving one claim uses pessimistic locking (`SELECT ... FOR UPDATE`), transitions the item to `claimed`, and automatically marks competing claims as `rejected` with an audit note.
 - **Search Visibility Rules:** Established. Student search queries are forced to filter `item_status = 'active'`.
-- **QR Redemption Deferred:** Scope Decision. Automated QR scanning and redemption is deferred from the initial MVP release. Handover is verified by staff in the portal.
+- **QR Redemption Deferred:** Scope Decision. Automated QR scanning and redemption is deferred. Handover is verified by staff in the portal, either by entering the student's pickup PIN (section 12.6) or by manual confirmation.
 - **Operational Policies Deferred to Deployment:** Automated data retention schedules and long-term audit log archival are operational policies to be configured during production deployment.
 
 ---
@@ -742,7 +773,7 @@ The following security architecture decisions are formally established:
 
 The Item Finder / Campus Lost-and-Found Retrieval System is a campus-oriented application that handles sensitive information, user identity, claim decisions, report review, private messaging, item photographs, and administrative moderation. The security design therefore requires strict backend enforcement of authentication, authorization, resource ownership, validation, and status-control logic.
 
-The core principle of this security design is that identity and authorization are enforced by the FastAPI backend using validated Clerk session metadata and resource-aware permission checks. The system must prevent object-level authorization failures, ensure that all state transitions are valid and auditable, protect item photo uploads and S3 metadata, and minimize disclosure in email and QR workflows.
+The core principle of this security design is that identity and authorization are enforced by the FastAPI backend using validated Clerk session metadata and resource-aware permission checks. The system must prevent object-level authorization failures, ensure that all state transitions are valid and auditable, protect item photo uploads and storage metadata, and minimize disclosure in email and QR workflows.
 
 This document establishes the security requirements for the system. Section 20 states how far the implementation meets them.
 
@@ -783,8 +814,8 @@ The nginx image sends an enforced CSP only when `CONTENT_SECURITY_POLICY` is set
 - **Where the role comes from:** only `users.role`. At first sign-in it is `administrator` when the verified Clerk email has a pending invitation, created by an administrator (`/admin/administrators`) or by `python -m app.cli create-admin` for the first administrator. Clerk metadata and request fields are never read.
 - **No student ID for administrators.** Students without a valid ID get 403 at provisioning (`auth._provision`).
 - **Invitation use:** an invitation is marked used only in the transaction that creates the administrator row or changes an existing student's role; if that transaction fails the invitation stays pending. The foreign key `admin_invitations.accepted_user_id` is enforced on PostgreSQL, so provisioning is regression-tested there (`test_postgres.py::test_invited_address_is_provisioned_as_administrator_on_postgresql`).
-- **Last administrator:** deactivate and demote lock the active administrator rows before counting (`FOR UPDATE`) and return 409 if none would remain; tested for concurrent requests on PostgreSQL (`test_postgres.py`).
-- **Audit:** `admin_promoted`, `admin_demoted`, `admin_deactivated`, `admin_reactivated`, `admin_invited` and `admin_invite_revoked` lines on `app.audit`, with IDs only.
+- **Last administrator:** deactivate and demote lock the active administrator rows before counting (`FOR UPDATE`) and return 409 if none would remain; tested for concurrent requests on PostgreSQL (`test_postgres.py`). The same shared helpers (`administrators.lock_active_administrators` and `refuse_if_last_active`) guard `PATCH /users/{id}/status` when it targets an administrator; before that, the route had no guard and two administrators could deactivate each other at once. Tested 10 rounds on PostgreSQL through the users route alone and mixed with the administrators route.
+- **Audit:** `admin_promoted` (with `open_claims`), `admin_demoted`, `admin_deactivated`, `admin_reactivated`, `admin_invited`, `admin_invite_revoked`, `user_deactivated`, `user_reactivated` (student accounts, and `via=users_status`) and `own_claim_refused` lines on `app.audit`, with IDs only. Deactivation through `PATCH /users/{id}/status` is an `app.audit` record like the others; it was a plain log line before.
 - **Residual risks:** an invitation to a wrong address grants admin to whoever owns it until it is revoked or expires (14 days), so the pending list is shown in the Administrators page. The frontend's hidden logo gesture to `/admin/login` is a convenience only.
 
 ### 20.6 Known limitations (not fixed, by design for the MVP)

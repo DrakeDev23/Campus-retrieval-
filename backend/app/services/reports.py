@@ -22,7 +22,7 @@ DEFAULT_CATEGORY = "other"
 
 def to_response(db: Session, report: ItemReport, viewer: User, reporter: User | None = None):
     data = {c: getattr(report, c) for c in ReportResponse.model_fields if c != "photos"}
-    data["photos"] = [photos.to_response(p) for p in photos.photos_for(db, report_id=report.id)]
+    data["photos"] = photos.to_responses(photos.photos_for(db, report_id=report.id))
     if not is_admin(viewer):
         return ReportResponse.model_validate(data)
     data["reviewed_by_user_id"] = report.reviewed_by_user_id
@@ -71,7 +71,7 @@ def create(db: Session, user: User, fields: ReportFields, image: storage.Validat
     )
     if pending >= settings.MAX_PENDING_REPORTS_PER_USER:
         raise api_error(429, "You have too many reports waiting for review. Wait for staff to review them first.")
-    with photos.s3_compensation() as uploaded:
+    with photos.storage_compensation() as uploaded:
         report = ItemReport(user_id=user.id, report_status=ReportStatus.PENDING_REVIEW, **fields.model_dump())
         db.add(report)
         db.flush()
@@ -115,7 +115,7 @@ def cancel(db: Session, viewer: User, report_id: uuid.UUID) -> ItemReport:
 
 
 def add_photo(db: Session, viewer: User, report_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None):
-    with photos.s3_compensation() as uploaded:
+    with photos.storage_compensation() as uploaded:
         report = get_for(db, viewer, report_id, lock=True)
         _require_pending(report, "given new photos")
         photo = photos.add_photo(db, image, uploaded, report=report, make_primary=make_primary)

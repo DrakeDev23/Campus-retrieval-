@@ -11,7 +11,7 @@ export default function Footer() {
       <div aria-hidden="true" className="absolute inset-0 -z-10 pointer-events-none bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(15,23,42,0.08)_100%)]" />
 
       <div className="relative z-10 max-w-7xl mx-auto">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 lg:gap-12">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 lg:gap-12">
           <div className="flex flex-col">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-lg shadow-sm">
@@ -24,12 +24,8 @@ export default function Footer() {
               </span>
             </div>
             <p className="mt-3 text-sm text-slate-600 leading-relaxed max-w-sm">
-              Centralized lost-and-found custody platform for students, faculty, and campus staff.
+              Campus lost-and-found platform for students and the staff who look after found items.
             </p>
-            <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-0.5">
-              <p>Administration Hall, Room 102</p>
-              <p>Central University Campus</p>
-            </div>
           </div>
 
           <div>
@@ -45,25 +41,13 @@ export default function Footer() {
             </ul>
           </div>
 
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 mb-4">
-              CUSTODY DESK CONTACTS
-            </h3>
-            <div className="space-y-2 text-sm text-slate-600">
-              <p><span className="text-slate-400 font-normal">Office Desk:</span> <span className="font-medium text-slate-700">09123456789</span></p>
-              <p><span className="text-slate-400 font-normal">Public Safety Dispatch:</span> <span className="font-medium text-slate-700">Ext. 4402</span></p>
-              <p><span className="text-slate-400 font-normal">Email:</span> <a href="mailto:UCcustody@gmail.com" className="font-medium text-blue-600 hover:underline">UCcustody@gmail.com</a></p>
-              <p><span className="text-slate-400 font-normal">Vault Hours:</span> <span className="font-medium text-slate-700">Mon-Fri 8:30 AM - 5:00 PM</span></p>
-            </div>
-          </div>
-
         </div>
 
         <div className="my-8 border-t border-slate-200/80" />
 
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-between items-center text-xs text-slate-500 text-center sm:text-left">
           <p>&copy; 2026 University Custody Services. All rights reserved.</p>
-          <p>Strict Ownership Confidentiality Protected &bull; FERPA &amp; Student Privacy Compliant</p>
+          <p>Photos and personal numbers of sensitive items are hidden from other students.</p>
         </div>
       </div>
     </footer>

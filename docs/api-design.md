@@ -12,7 +12,7 @@ The API is designed around the following core responsibilities:
 - support item search and filtering
 - handle claim submission and administrative verification
 - maintain private claim communication threads
-- store and reference item photo metadata associated with AWS S3 objects
+- store and reference item photo metadata associated with Supabase Storage objects
 - trigger internal email notifications through Resend
 - generate QR references for verified claim workflows
 
@@ -24,7 +24,7 @@ The API remains consistent with the approved technology stack:
 - SQLAlchemy ORM
 - PostgreSQL on Neon
 - Clerk for identity authentication
-- AWS S3 for object storage
+- Supabase Storage for object storage
 - Resend for email delivery
 
 Every endpoint in section 6 is implemented in `backend/app/api/v1/endpoints/`. Where this document and the code differ, the Implementation Status section at the end lists the difference.
@@ -168,7 +168,7 @@ The API is organized into modular router groups under `/api/v1`:
 | `/api/v1/users/me` | GET | Return the current application profile | Student, Administrator |
 | `/api/v1/users/me` | PATCH | Update own `first_name` and `last_name` (the only editable fields; email, role, student ID and status are never accepted) | Student, Administrator |
 | `/api/v1/users/me` | DELETE | Delete own account: personal data is anonymised, pending claims/reports are closed, the Clerk identity is deleted (best effort). Refused (409) while a claim is approved and awaiting pickup; refused (403) for administrators | Student |
-| `/api/v1/users/{user_id}/status` | PATCH | Deactivate or reactivate an account (`{"is_active": bool}`); deactivation withdraws pending claims and cancels pending reports. An administrator cannot change their own status (use `/admin/administrators`) | Administrator |
+| `/api/v1/users/{user_id}/status` | PATCH | Deactivate or reactivate an account (`{"is_active": bool}`); deactivation withdraws pending claims and cancels pending reports. An administrator cannot change their own status. Deactivating an administrator follows the last-administrator rule of `/admin/administrators`: 409 if no active administrator would remain, also under concurrent requests. Audited (`user_deactivated`, `admin_deactivated`, ...) | Administrator |
 | `/api/v1/users` | GET | Retrieve user directory (administrative view) | Administrator |
 | `/api/v1/users/{user_id}` | GET | Retrieve specific user profile | Administrator or self |
 
@@ -181,7 +181,7 @@ The API is organized into modular router groups under `/api/v1`:
 | `/api/v1/items/{item_id}` | GET | Retrieve item details (Students: active only) | Student, Administrator |
 | `/api/v1/items/{item_id}` | PATCH | Update canonical item metadata | Administrator |
 | `/api/v1/items/{item_id}/status` | PATCH | Update item status (`active`, `claimed`, `resolved`, `archived`) | Administrator |
-| `/api/v1/items/{item_id}/photos` | GET | Retrieve item photos with short-lived S3 Presigned GET URLs | Student, Administrator |
+| `/api/v1/items/{item_id}/photos` | GET | Retrieve item photos with short-lived Supabase Storage signed URLs | Student, Administrator |
 
 ### 6.3 Found and Missing Item Reporting
 
@@ -227,7 +227,7 @@ The API is organized into modular router groups under `/api/v1`:
 | Endpoint | Method | Purpose | Roles |
 |---|---|---|---|
 | `/api/v1/items/{item_id}/photos` | POST | Upload a photo directly to a canonical item | Administrator |
-| `/api/v1/items/{item_id}/photos/{photo_id}` | GET | Retrieve photo metadata and S3 Presigned GET URL | Student, Administrator |
+| `/api/v1/items/{item_id}/photos/{photo_id}` | GET | Retrieve photo metadata and signed URL | Student, Administrator |
 | `/api/v1/items/{item_id}/photos/{photo_id}` | DELETE | Remove an item photo | Administrator |
 | `/api/v1/items/{item_id}/photos/{photo_id}/primary`| PATCH | Set photo as primary catalog image | Administrator |
 
@@ -237,7 +237,11 @@ The API is organized into modular router groups under `/api/v1`:
 |---|---|---|---|
 | `/api/v1/claims/{claim_id}/qr` | GET | Retrieve non-sensitive signed QR reference card for approved claim | Claimant Student, Administrator |
 
-> **Scope Note:** Automated QR code scanning and redemption (`POST /api/v1/claims/redeem`) is explicitly **deferred** from the initial MVP release. Handover confirmation is conducted directly by administrators in the web portal via `/api/v1/items/{item_id}/status`.
+| `/api/v1/claims/{claim_id}/pickup-pin` | GET | Pickup PIN state (never the PIN) | Claimant Student, Administrator |
+| `/api/v1/claims/{claim_id}/pickup-pin` | POST | Generate (or replace) the pickup PIN; returns it once | Claimant Student |
+| `/api/v1/claims/{claim_id}/pickup-pin/verify` | POST | Verify the PIN and record the handover | Administrator |
+
+> **Scope Note:** Automated QR code scanning and redemption (`POST /api/v1/claims/redeem`) remains **deferred**. Handover is confirmed by administrators in the web portal, with the claimant's pickup PIN (section 19) or manually via `/api/v1/items/{item_id}/status`.
 
 ### 6.9 Email Notification
 
@@ -303,7 +307,7 @@ Swagger UI, ReDoc and `openapi.json` are served under `/api/v1/` only when `ENVI
 | Allowed Roles | Student, Administrator |
 | Request Format | `multipart/form-data` |
 | Request Schema | `report_type` (`found` or `missing`), `title`, `description`, `location`, `reported_date`, optional `photo` (file, max 5 MB, JPEG/PNG/WebP) |
-| Behavior | Stores report in `item_reports` (status: `pending_review`). If photo is provided, validates magic bytes, uploads to S3, and stores metadata in `item_photos` linked via `report_id = report.id, item_id = NULL` |
+| Behavior | Stores report in `item_reports` (status: `pending_review`). If photo is provided, validates magic bytes, uploads to storage, and stores metadata in `item_photos` linked via `report_id = report.id, item_id = NULL` |
 | Response | Created report record with attached photo metadata |
 | Success Status | 201 Created |
 | Error Statuses | 400 Bad Request, 401 Unauthorized, 413 Content Too Large, 415 Unsupported Media Type, 422 Unprocessable Entity, 500 Internal Server Error |
@@ -405,7 +409,7 @@ Swagger UI, ReDoc and `openapi.json` are served under `/api/v1/` only when `ENVI
 | Allowed Roles | **Administrator** |
 | Request Parameters | Path param: item_id; multipart form data |
 | Request Schema | file, optional is_primary |
-| Response | Photo metadata record including temporary S3 Presigned GET URL |
+| Response | Photo metadata record including temporary signed URL |
 | Success Status | 201 Created |
 | Error Statuses | 400 Bad Request, 401 Unauthorized, 403 Forbidden, 413 Content Too Large, 415 Unsupported Media Type, 422 Unprocessable Entity |
 
@@ -533,7 +537,7 @@ The following schemas illustrate representative examples. They are not implement
 }
 ```
 
-### 8.8 Photo Upload Response Example (with Presigned GET URL)
+### 8.8 Photo Upload Response Example (with signed URL)
 
 ```json
 {
@@ -541,7 +545,7 @@ The following schemas illustrate representative examples. They are not implement
   "item_id": "d88cfe3b-2b3d-44a2-bbe5-f7bc1be9c2c3",
   "report_id": null,
   "s3_object_key": "items/d88cfe3b-2b3d-44a2-bbe5-f7bc1be9c2c3/photos/a4cf61aa.jpg",
-  "presigned_url": "https://campus-lost-and-found.s3.amazonaws.com/items/d88cfe3b/photos/a4cf61aa.jpg?AWSAccessKeyId=...&Signature=...&Expires=1793876400",
+  "presigned_url": "https://<project-ref>.supabase.co/storage/v1/object/sign/campus-lost-and-found/items/d88cfe3b/a4cf61aa.jpg?token=...",
   "original_filename": "photo-1.jpg",
   "mime_type": "image/jpeg",
   "file_size_bytes": 184224,
@@ -610,7 +614,7 @@ The REST API should use a consistent set of HTTP status codes and a uniform erro
 - Business conflicts: duplicate claim, invalid status transition, incompatible operation
 - Not found errors: entity does not exist or is outside access scope
 
-Sensitive internals such as stack traces, database errors, or AWS credentials must not be exposed to clients.
+Sensitive internals such as stack traces, database errors, or Supabase service role key must not be exposed to clients.
 
 ---
 
@@ -642,7 +646,7 @@ All incoming payloads should be validated using Pydantic to ensure data types, r
 
 ### 10.5 File Upload Validation
 
-Photo uploads must be validated before S3 storage:
+Photo uploads must be validated before they are stored:
 
 - allowed MIME type
 - size limit
@@ -696,14 +700,14 @@ sequenceDiagram
     actor Student
     participant Frontend as React Frontend
     participant API as FastAPI Backend
-    participant S3 as AWS S3
+    participant S3 as Supabase Storage
     participant DB as PostgreSQL
     actor Admin as Administrator
 
     Student->>Frontend: Submit found-item report with image
     Frontend->>API: POST /api/v1/reports (multipart/form-data)
     API->>API: Authenticate student & validate image bytes
-    API->>S3: Upload image to S3 bucket
+    API->>S3: Upload image to the private bucket
     S3-->>API: Return s3_object_key
     API->>DB: Save report and item_photos (report_id = report.id, item_id = NULL)
     API-->>Frontend: 201 Created (report & photo metadata)
@@ -733,7 +737,7 @@ sequenceDiagram
     API->>API: Authenticate & apply role visibility filter (Students: active only)
     API->>DB: Query filtered item records
     DB-->>API: Return item result set
-    API-->>Frontend: Return paginated results (with Presigned GET URLs)
+    API-->>Frontend: Return paginated results (with signed URLs)
 ```
 
 ### 11.4 Student Claim Submission
@@ -896,9 +900,9 @@ The API should return paginated results with metadata such as total count and pa
 
 Clerk is used for authentication and identity management. The backend verifies the token and resolves the authenticated user. The local PostgreSQL users table stores the application profile. Clerk does not replace internal role-based authorization.
 
-### 14.2 AWS S3
+### 14.2 Supabase Storage
 
-The backend uploads files to S3 and stores metadata in PostgreSQL. The frontend never receives AWS credentials and does not upload directly to S3 in the proposed initial architecture.
+The backend uploads files to Supabase Storage and stores metadata in PostgreSQL. The frontend never receives Supabase service role key and does not upload directly to storage in the proposed initial architecture.
 
 ### 14.3 Resend
 
@@ -920,7 +924,7 @@ The following API design decisions are formally resolved:
 - **Claims Authorization & IDOR Protection:** `GET /api/v1/items/{item_id}/claims` is strictly restricted to administrators. Students access only their own claims.
 - **Internal Notes Redaction:** `GET /api/v1/claims/{claim_id}/status-history` redacts staff review notes for student callers using `ClaimStatusHistoryPublicResponse`.
 - **Search Visibility:** Students are restricted to `item_status = 'active'`. Missing reports and claimed/resolved items are excluded.
-- **Photo Delivery:** Photos are served via short-lived AWS S3 Presigned GET URLs generated by the backend.
+- **Photo Delivery:** Photos are served via short-lived Supabase Storage signed URLs generated by the backend.
 - **QR Redemption Deferred:** Automated QR scanning and redemption (`POST /api/v1/claims/redeem`) is deferred from MVP. Verification is conducted by staff in the web portal.
 
 ---
@@ -929,14 +933,14 @@ The following API design decisions are formally resolved:
 
 This API design specification provides the proposed REST interface for the Item Finder / Campus Lost-and-Found Retrieval System. It is consistent with the system architecture and the database design and supports the core workflows of item reporting, search, claim submission, private communication, photo handling, and notification delivery.
 
-The design preserves the separation of concerns across routers, schemas, services, and data access, while emphasizing backend enforcement of authentication, authorization, and resource ownership. It also clarifies how Clerk, AWS S3, and Resend integrate into the API workflow without introducing unsupported features or technologies.
+The design preserves the separation of concerns across routers, schemas, services, and data access, while emphasizing backend enforcement of authentication, authorization, and resource ownership. It also clarifies how Clerk, Supabase Storage, and Resend integrate into the API workflow without introducing unsupported features or technologies.
 
 The MVP described here is implemented. Descriptions of colour, brand or model belong in the free-text `description` field; the earlier `item_metadata` examples were removed because no schema, column or form ever used them.
 
 
 ## 17. Implementation Status and Deferred Scope
 
-All endpoints in section 6 are implemented. Not implemented, by decision (Phase 2 or post-MVP): editable phone number, faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption (`POST /claims/redeem`), PIN handover verification, in-app notification inbox. No endpoint, field or role for these exists, and tests assert that.
+All endpoints in section 6 are implemented. Not implemented, by decision (Phase 2 or post-MVP): editable phone number, faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption (`POST /claims/redeem`), in-app notification inbox. No endpoint, field or role for these exists, and tests assert that.
 
 ### 17.1 Behaviour that goes beyond the sections above
 
@@ -961,7 +965,7 @@ Provisioning rule (`GET /auth/me` on first sight of a Clerk user): administrator
 
 ### 17.2 Deferred from the MVP (see `product-manager-specification.md`)
 
-Message attachments, read receipts, unread-message badges and system-event messages in the claim thread (DEV-107). Separate building, floor and room fields or pickers (DEV-103): the building list filters `location`, and rooms are found through the keyword search. The six items in the list above (faculty role, department routing, proxy pickup, QR redemption, PIN verification, notification inbox) are Phase 2 as before.
+Message attachments, read receipts, unread-message badges and system-event messages in the claim thread (DEV-107). Separate building, floor and room fields or pickers (DEV-103): the building list filters `location`, and rooms are found through the keyword search. The five items in the list above (faculty role, department routing, proxy pickup, automated QR redemption, notification inbox) are Phase 2 as before. PIN handover verification is built (section 19).
 
 ---
 
@@ -973,16 +977,103 @@ Nothing in this section exists in the router. Calling any of it returns 404. The
 
 **Status: Planned (not implemented)**
 
-Would let a security officer scan the pickup QR and redeem it automatically. What exists instead: `GET /api/v1/claims/{claim_id}/qr` returns an informational pickup card, and staff confirm the handover in the admin portal with `PATCH /api/v1/items/{item_id}/status` set to `resolved` (see 17.1).
+Would let a security officer scan the pickup QR and redeem it automatically. What exists instead: `GET /api/v1/claims/{claim_id}/qr` returns an informational pickup card, and staff confirm the handover in the admin portal with the claimant's pickup PIN (section 19) or with `PATCH /api/v1/items/{item_id}/status` set to `resolved` (see 17.1).
 
 ### 18.2 PIN handover verification
 
-**Status: Planned (not implemented). No path defined yet.**
-
-Would check a counter PIN at pickup: hashed PIN, 5 failed attempts, then a 30-second lockout, all enforced on the backend. What exists instead: no PIN is issued or checked anywhere. Handover is confirmed by staff through `PATCH /api/v1/items/{item_id}/status` set to `resolved`, which also moves the approved claim to `closed`.
+**Status: implemented** (see section 19).
 
 ### 18.3 In-app notification inbox
 
 **Status: Planned (not implemented). No path defined yet.**
 
 Would list notifications inside the application. What exists instead: e-mail notifications through Resend only, sent by the backend after report, claim and message events. No notification table or endpoint exists.
+
+
+---
+
+## 19. Pickup PIN Handover Verification (DEV-106 / DEV-108)
+
+### 19.1 Lifecycle
+
+1. An administrator approves a claim. The item becomes `claimed`. No PIN exists yet, and administrators never see one.
+2. The claimant calls `POST /claims/{claim_id}/pickup-pin`. The backend generates a 6-digit PIN with `secrets.randbelow`, stores only a salted scrypt digest keyed with `PICKUP_PIN_SECRET`, and returns the PIN once in the response. It cannot be read again; no status or retrieval endpoint contains it. Calling the endpoint again replaces the previous PIN in the same transaction, and the response says `replaced_previous: true`. The failed-attempt count and a running lockout carry over to the new PIN, so replacing a PIN gives no extra attempts, and a PIN issued during a lockout can only be used after the lockout ends (the response then has `state: "locked"`).
+3. At the desk an administrator checks the student's ID and calls `POST /claims/{claim_id}/pickup-pin/verify` with the PIN the student reads out.
+4. A correct PIN, in one transaction: consumes the PIN, sets the claim to `closed` (history note "Item handed over (pickup PIN verified)"), sets the item to `resolved`, and writes a `success` attempt. The response body and the e-mail are built before the commit, so a failure while building them rolls the whole handover back and the PIN stays usable. After the commit the audit line is written and the e-mail is queued. E-mail delivery is best-effort (bounded retries, no durable queue): a provider outage loses the notice but never changes or fails the handover.
+5. A PIN works once. It expires `PICKUP_PIN_TTL_HOURS` (default 72) after issue. A claim that is no longer approved (revoked, manually handed over) refuses verification.
+
+`PATCH /items/{item_id}/status` set to `resolved` still works as a manual fallback and is unchanged.
+
+### 19.2 Lockout
+
+Five incorrect PINs lock verification of that claim for 30 seconds. The fifth wrong attempt returns 429 with `Retry-After: 30`. While locked, every attempt gets 429 and the PIN is not evaluated, so a correct PIN is also refused. After the lockout ends the counter restarts at five attempts. The counter and lock are stored on the PIN row, so they hold across requests, processes and restarts. Concurrent attempts on one claim are serialized by row locks (item, claim, PIN). Malformed PINs fail with 422 and are not counted.
+
+### 19.3 Endpoints
+
+**`GET /claims/{claim_id}/pickup-pin`** (claimant or administrator; others get 403). Response `PickupPinStatus`:
+
+```json
+{ "claim_id": "uuid", "state": "not_issued|active|locked|expired|redeemed|unavailable",
+  "issued_at": null, "expires_at": null, "locked_until": null, "redeemed_at": null,
+  "attempts_remaining": 5, "max_attempts": 5 }
+```
+
+`unavailable` means the claim is not approved or the item is not `claimed`. `attempts_remaining` is set only in state `active`; `locked_until` only in state `locked`.
+
+**`POST /claims/{claim_id}/pickup-pin`** (claimant only, no body). 201 with `PickupPinStatus` plus `"pin": "582901"` and `"replaced_previous": false`. A client that loses this response cannot recover the PIN: the PIN it saw earlier may already be replaced, so it should fetch the status (`issued_at` tells whether a newer PIN exists) and generate a new PIN. 403 for any other user, 409 if the claim is not approved and awaiting pickup or was already handed over. Responses carry `Cache-Control: no-store`.
+
+**`POST /claims/{claim_id}/pickup-pin/verify`** (administrator only). Body `{ "pin": "582901" }`. Spaces and hyphens are accepted ("582-901"). 200:
+
+```json
+{ "claim": { "...ClaimAdminResponse, claim_status": "closed" }, "item_status": "resolved", "verified_at": "2027-01-10T09:30:00Z" }
+```
+
+### 19.4 Errors
+
+All use the section 9.1 envelope; `details.reason` distinguishes cases.
+
+| Status | `details.reason` | Meaning |
+|---|---|---|
+| 400 | `invalid_pin` (`attempts_remaining`) | Wrong PIN |
+| 401 / 403 | none | Not signed in / not an administrator (verify) or not the claimant (issue) |
+| 403 | `own_claim` | An administrator tried to verify a PIN for their own claim (section 19.7) |
+| 404 | none | Claim not found |
+| 409 | `pin_not_issued` | The student has not generated a PIN |
+| 409 | `already_redeemed` (`redeemed_at`) | PIN already used, item already handed over |
+| 409 | `claim_not_eligible` | Claim not approved or item not `claimed` |
+| 410 | `expired` | PIN older than the TTL |
+| 422 | none | PIN is not 6 digits |
+| 429 | `locked` (`retry_after_seconds`, `locked_until`) | Lockout; `Retry-After` header set. The ordinary rate limit also returns 429 without `reason` |
+
+### 19.5 Configuration, retention and operations
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `PICKUP_PIN_SECRET` | dev value | Keys the PIN hash. Deployed environments need 32+ random characters, different from `QR_SIGNING_SECRET` |
+| `PICKUP_PIN_SECRET_ID` | `1` | Id stored inside each new hash |
+| `PICKUP_PIN_PREVIOUS_SECRETS` | empty | `id=secret,id=secret`: older keys that still verify existing PINs |
+| `PICKUP_PIN_TTL_HOURS` | 72 | PIN lifetime |
+| `PICKUP_PIN_ATTEMPT_RETENTION_DAYS` | 90 | Age after which non-success attempt rows are purged |
+
+Rotation (see `security-design.md` section 12.6): add a new id and secret, move the old pair into `PICKUP_PIN_PREVIOUS_SECRETS`, and drop it only after `PICKUP_PIN_TTL_HOURS`. Outstanding PINs keep working through a rotation done this way; if an old key is removed too early, those PINs are refused (logged as a configuration error) and students generate new ones.
+
+Retention: `python -m app.maintenance purge-pin-attempts [--execute]` removes attempt rows that are not `success` and older than the retention period. Success rows stay (one per claim at most). Without `--execute` it only counts. Compose profile `ops` has the service `retention-pin-attempts`; schedule it externally, for example daily.
+
+### 19.6 Database (migrations 0004 and 0005, additive)
+
+- `pickup_pins`: `id`, `claim_id` (FK claims, cascade), `item_id` (FK items), `pin_hash`, `issued_at`, `expires_at`, `failed_attempts`, `locked_until`, `superseded_at`, `redeemed_at`, `redeemed_by_user_id`. Partial unique indexes allow one open and one redeemed PIN per claim.
+- Migration 0005 adds the unique index `uq_claims_id_item` on `claims (id, item_id)` and the composite foreign key `fk_pickup_pins_claim_item` from `pickup_pins (claim_id, item_id)`, so a PIN can only reference its own claim's item, plus `ix_pickup_pin_attempts_created` for retention.
+- `pickup_pin_attempts`: append-only log of every verification attempt (`claim_id`, `pickup_pin_id`, `admin_user_id`, `outcome`, `created_at`). The submitted PIN is never stored or logged. Outcomes: `success`, `invalid_pin`, `locked`, `expired`, `already_redeemed`, `not_issued`, `not_eligible`.
+
+Existing claims are unaffected. An already-approved claim simply has no PIN until its claimant generates one.
+
+### 19.7 Separation of duties for administrators
+
+An account that is both an administrator and the claimant of a claim (a student with an open claim who was promoted) may read that claim but not act as staff on it. These calls return 403 with `error.details.reason = "own_claim"` and the message "You cannot act as staff on your own claim. Another administrator must handle it.":
+
+- `PATCH /claims/{claim_id}/review`, for the administrator's own claim, and for an approval that would auto-reject the administrator's own competing claim
+- `POST /claims/{claim_id}/pickup-pin/verify`, for the administrator's own claim (refused before the PIN is checked, so no attempt is counted)
+- `PATCH /items/{item_id}/status`, when a claim it would approve, close, reject or revoke is the administrator's own
+- `POST /claims/{claim_id}/messages`, when an administrator posts on their own claim
+
+Promoting a user who has open claims is allowed and does not change those claims; the `admin_promoted` audit record carries `open_claims`. No other behavior of these endpoints changed. See `security-design.md` section 7.3a.

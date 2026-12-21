@@ -5,24 +5,24 @@ export default function FaqSection() {
 
   const faqItems = [
     {
-      q: 'How do I verify that a listed item belongs to me?',
-      a: 'During the claim process, you will be prompted to provide distinctive identifying marks that are intentionally withheld from public display—such as serial numbers, unique engravings, lock screen wallpapers, or specific case hallmarks, along with your official university ID.',
+      q: 'How do I show that a listed item belongs to me?',
+      a: 'When you submit a claim, describe details only the owner would know, such as a serial number, a mark or what is on the lock screen. Details that identify the item are not shown in the public listing. Staff review your claim and may message you for more information. At pickup you also show your student ID.',
     },
     {
-      q: 'Where can I drop off an item I found on campus?',
-      a: 'You can hand in found possessions at any Campus Security Help Desk, university library circulation counter, or deposit them into any 24/7 contactless CampusRetrieval smart drop locker located throughout campus halls.',
+      q: 'Who can sign in and use the system?',
+      a: 'Students sign in with their campus account and need their student ID (6 to 10 digits) to register. Campus lost-and-found staff have administrator accounts that are set up by invitation.',
     },
     {
-      q: 'How long are unclaimed items kept in custody?',
-      a: 'In accordance with official university regulations, items are held securely in the centralized campus vault for 60 calendar days. After this holding period, unclaimed non-sensitive items may be donated to student aid programs.',
+      q: 'How do I hand in an item I found?',
+      a: 'Sign in and submit a found-item report with a description, the place where you found it and photos if you can. Staff review the report and publish approved items in the catalog. Ask the lost-and-found desk where to bring the item itself.',
     },
     {
-      q: 'Is there any fee or charge to claim my lost property?',
-      a: 'No. CampusRetrieval is a 100% free institutional service operated jointly by Campus Security and Student Affairs for all registered students, faculty, and university campus visitors.',
+      q: 'Can I see photos and details of every item?',
+      a: 'Not always. Photos and personal numbers (for example an ID number) of ID, wallet and document items are hidden from other students to protect the owner. Staff can see everything.',
     },
     {
-      q: 'How does the smart locker pickup process work?',
-      a: 'Once your ownership claim is verified and approved by security personnel, you will receive a single-use encrypted QR code and 6-digit PIN via SMS and email. Scan or enter your credentials at your assigned locker station for instant contactless pickup.',
+      q: 'How does pickup work?',
+      a: 'When staff approve your claim, open the claim page and generate your 6-digit pickup PIN. It is shown once, works once and expires after a limited time, and you can generate a new one if you lose it. Bring the PIN and your student ID to the lost-and-found desk, where staff enter it to confirm the handover. Several wrong PINs in a row pause verification for 30 seconds.',
     },
   ];
 
@@ -33,7 +33,7 @@ export default function FaqSection() {
           Frequently Asked Questions
         </h2>
         <p className="mt-3 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed">
-          Find clear answers to common questions about lost reports, security intake, claim approvals, and smart locker pickup.
+          Answers to common questions about reports, claims and pickup.
         </p>
       </div>
 
