@@ -24,6 +24,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base, make_engine
 from app.models.claim import Claim
+from app.models.handover_token import HandoverToken
 from app.models.claim_status_history import ClaimStatusHistory
 from app.models.item import Item
 from app.models.item_photo import ItemPhoto
@@ -374,7 +375,7 @@ def test_upgrade_waits_for_the_migration_lock(engine):
     output = proc.communicate(timeout=120)[0]
     assert proc.returncode == 0, output
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0005"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0008"
 
 
 def test_pickup_pin_tables_and_constraints_exist(engine):
@@ -687,3 +688,136 @@ def test_deactivation_works_until_one_administrator_remains(Session, world):
     with Session() as db:
         assert db.get(User, a3.id).is_active is True
         assert accounts.set_active(db, a3, a1.id, True).is_active is True  # reactivation needs no guard
+
+
+# ---- QR handover (migration 0007) ----------------------------------------------------------------------
+
+def test_0007_is_additive_keeps_messages_and_can_be_reversed(engine):
+    """Compatibility: revision 0007 only adds. A message written before it (and by the previous release, which does not
+    know the new column) reads as an ordinary text message, and downgrading removes only what 0007 added."""
+    cfg = _alembic_config()
+    command.downgrade(cfg, "0006")
+    ids = {k: uuid.uuid4() for k in ("admin", "student", "item", "claim", "message")}
+    with engine.begin() as conn:
+        conn.execute(text("TRUNCATE items, users CASCADE"))
+        conn.execute(text("INSERT INTO users (id, clerk_user_id, email, role, is_active, created_at, updated_at) VALUES (:a, 'ha', 'ha@campus.edu', 'administrator', true, now(), now()), (:s, 'hs', 'hs@campus.edu', 'student', true, now(), now())"), {"a": ids["admin"], "s": ids["student"]})
+        conn.execute(text("INSERT INTO items (id, reported_by_user_id, category, title, item_status, created_at, updated_at) VALUES (:i, :a, 'phone', 't', 'claimed', now(), now())"), {"i": ids["item"], "a": ids["admin"]})
+        conn.execute(text("INSERT INTO claims (id, item_id, claimant_user_id, claim_status, claim_message, submitted_at) VALUES (:c, :i, :s, 'approved', 'mine, really', now())"), {"c": ids["claim"], "i": ids["item"], "s": ids["student"]})
+        conn.execute(text("INSERT INTO claim_messages (id, claim_id, sender_user_id, content, created_at) VALUES (:m, :c, :a, 'hello', now())"), {"m": ids["message"], "c": ids["claim"], "a": ids["admin"]})
+
+    command.upgrade(cfg, "0007")
+    insp = inspect(engine)
+    assert "handover_tokens" in insp.get_table_names()
+    with engine.begin() as conn:
+        row = conn.execute(text("SELECT kind, handover_token_id, content FROM claim_messages")).one()
+        assert tuple(row) == ("text", None, "hello")
+        # an insert from the previous release (no `kind` column in its statement) still works
+        conn.execute(text("INSERT INTO claim_messages (id, claim_id, sender_user_id, content, created_at) VALUES (:m, :c, :a, 'old release', now())"), {"m": uuid.uuid4(), "c": ids["claim"], "a": ids["admin"]})
+        assert conn.execute(text("SELECT count(*) FROM claim_messages WHERE kind = 'text'")).scalar() == 2
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("UPDATE claim_messages SET kind = 'bogus'"))
+    # one open code per claim, any number of closed ones
+    base = {"c": ids["claim"], "a": ids["admin"]}
+    insert = "INSERT INTO handover_tokens (id, claim_id, handle, issued_by_user_id, issued_at, expires_at, revoked_at) VALUES (:i, :c, :h, :a, now(), now() + interval '72 hours', {revoked})"
+    with engine.begin() as conn:
+        conn.execute(text(insert.format(revoked="now()")), {**base, "i": uuid.uuid4(), "h": "closed-1"})
+        conn.execute(text(insert.format(revoked="now()")), {**base, "i": uuid.uuid4(), "h": "closed-2"})
+        conn.execute(text(insert.format(revoked="NULL")), {**base, "i": uuid.uuid4(), "h": "open-1"})
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text(insert.format(revoked="NULL")), {**base, "i": uuid.uuid4(), "h": "open-2"})
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM handover_tokens"))  # not TRUNCATE ... CASCADE: that would also empty claim_messages
+
+    try:
+        command.downgrade(cfg, "0006")
+        insp = inspect(engine)
+        assert "handover_tokens" not in insp.get_table_names()
+        assert "kind" not in {c["name"] for c in insp.get_columns("claim_messages")}
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT count(*) FROM claim_messages")).scalar() == 2  # messages survive the round trip
+    finally:
+        command.upgrade(cfg, "head")
+    with engine.begin() as conn:
+        conn.execute(text("TRUNCATE items, users CASCADE"))
+
+
+def _approved_world(Session, world):
+    """Approve the first claim directly in the database and send its QR code. Returns what the tests need."""
+    from app.services import handover
+
+    admin1, admin2 = world["admins"]
+    claim = world["claims"][0]
+    with Session() as db:
+        db.execute(text("UPDATE claims SET claim_status = 'approved' WHERE id = :c"), {"c": claim.id})
+        db.execute(text("UPDATE items SET item_status = 'claimed' WHERE id = :i"), {"i": world["item"].id})
+        db.commit()
+    with Session() as db:
+        handover.send(db, admin1, claim.id)
+        token = db.scalar(select(HandoverToken))
+        raw = handover.encode(token.handle, token.expires_at)
+    return handover, raw, claim, admin1, admin2
+
+
+def _race(Session, jobs):
+    start, results = threading.Barrier(len(jobs)), []
+
+    def run(job):
+        start.wait()
+        with Session() as db:
+            try:
+                job(db)
+                results.append(200)
+            except HTTPException as exc:
+                results.append(exc.status_code)
+
+    threads = [threading.Thread(target=run, args=(job,)) for job in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    return results
+
+
+def test_simultaneous_qr_confirmations_have_one_winner(Session, world):
+    handover, raw, claim, admin1, admin2 = _approved_world(Session, world)
+    for _round in range(1):
+        results = _race(Session, [lambda db, a=a: handover.confirm(db, a, claim.id, raw, True) for a in (admin1, admin2, admin1, admin2)])
+        assert sorted(results) == [200, 409, 409, 409]
+    with Session() as db:
+        assert db.scalar(text("SELECT count(*) FROM handover_tokens WHERE redeemed_at IS NOT NULL")) == 1
+        assert db.scalar(text("SELECT count(*) FROM claim_status_history WHERE new_status = 'closed'")) == 1
+        assert db.get(Item, world["item"].id).item_status == "resolved"
+        assert db.get(Claim, claim.id).claim_status == "closed"
+
+
+def test_qr_and_manual_handover_racing_have_one_winner(Session, world):
+    from app.schemas.item import ItemStatusUpdate
+    from app.services import items as item_service
+
+    handover, raw, claim, admin1, admin2 = _approved_world(Session, world)
+    manual = ItemStatusUpdate(item_status="resolved", id_verified=True, note="Camera broken")
+    results = _race(
+        Session,
+        [
+            lambda db: handover.confirm(db, admin1, claim.id, raw, True),
+            lambda db: item_service.change_status(db, admin2, world["item"].id, manual),
+        ],
+    )
+    assert sorted(results) in ([200, 409], [200, 422])  # the loser sees the other path's result: a conflict or an invalid transition
+    with Session() as db:
+        assert db.scalar(text("SELECT count(*) FROM claim_status_history WHERE new_status = 'closed'")) == 1
+        assert db.get(Item, world["item"].id).item_status == "resolved"
+        assert db.get(Claim, claim.id).claim_status == "closed"
+
+
+def test_simultaneous_sends_leave_exactly_one_usable_code(Session, world):
+    handover, raw, claim, admin1, admin2 = _approved_world(Session, world)
+    results = _race(Session, [lambda db, a=a: handover.send(db, a, claim.id) for a in (admin1, admin2, admin1)])
+    assert results == [200, 200, 200]
+    with Session() as db:
+        assert db.scalar(text("SELECT count(*) FROM handover_tokens")) == 4
+        assert db.scalar(text("SELECT count(*) FROM handover_tokens WHERE redeemed_at IS NULL AND revoked_at IS NULL")) == 1
+    with Session() as db:  # the original code was revoked by the first re-send
+        with pytest.raises(HTTPException) as caught:
+            handover.scan(db, admin1, raw)
+        assert caught.value.status_code == 409

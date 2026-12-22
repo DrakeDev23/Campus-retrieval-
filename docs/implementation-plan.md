@@ -6,9 +6,11 @@ This document presents the implementation plan for the Item Finder / Campus Lost
 
 **Status: the MVP described in this plan is implemented** (backend, frontend, migrations, tests, production Docker/Compose). The phases below are kept as the delivery record and acceptance reference. Backend tests, frontend tests and the Playwright end-to-end suite run against the real FastAPI app and PostgreSQL.
 
-**Deferred, not implemented (Phase 2 / post-MVP):** faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption, in-app notification inbox, editable phone number.
+**Deferred, not implemented (Phase 2 / post-MVP):** faculty role and workflows, classroom sweep intake, department routing, proxy pickup, a general in-app notification inbox, printable release receipts, editable phone number.
 
-**Phase 2 delivered:** PIN handover verification (DEV-106 / DEV-108), see `api-design.md` section 19: migrations 0004 and 0005, `app/services/pickup_pin.py`, student `PickupPinCard`, administrator `VerifyPinForm` in the Handover tab.
+**QR handover delivered (reverses the QR deferral):** signed, 72-hour, revocable QR sent through the claim thread, read-only scan, ID-verified one-time confirmation and a manual fallback with reason; migration 0007; see `api-design.md` section 20. The in-app Messages inbox and unread notifications are also delivered.
+
+**Phase 2 delivered (legacy, behind `PICKUP_PIN_ENABLED`):** PIN handover verification (DEV-106 / DEV-108), see `api-design.md` section 19: migrations 0004 and 0005, `app/services/pickup_pin.py`, student `PickupPinCard`, administrator `VerifyPinForm` in the Handover tab.
 
 **Known production limits (single API process):** emails are sent with FastAPI `BackgroundTasks` with bounded retries and no durable queue; rate-limit counters are in process memory. `docker-compose.prod.yml` pins `WEB_CONCURRENCY=1` and preflight warns if it is raised. A durable queue and a shared limiter store (e.g. Redis) are required before running more than one worker or replica. The photo-retention job (`python -m app.maintenance purge-photos --execute`, Compose profile `ops`) must be scheduled externally, e.g. daily. Account deletion anonymises the local record and deletes the Clerk identity via the Clerk Backend API (best effort, logged on failure).
 
@@ -32,7 +34,7 @@ The overall objective is to deliver a working campus-based lost-and-found platfo
 - private claim communication restricted strictly to claim participants and administrators
 - internal administrator notes isolated from student-facing responses
 - email notifications via Resend for key lifecycle events
-- informational QR code generation for verified claim pickup (automated QR redemption deferred from MVP)
+- QR handover for approved claims: signed code sent in the claim thread, scanned by staff, confirmed after a physical-ID check
 - administrative review and moderation dashboard
 
 The implementation must be aligned with the authoritative project documents:
@@ -64,7 +66,7 @@ The approved delivery sequence is:
 9. Claim submission and verification (concurrency-safe review, pessimistic locking, IDOR enforcement)
 10. Private claim communication (claim-scoped messaging, participant authorization)
 11. Email notifications (Resend integration, event triggers, privacy filtering)
-12. QR code reference generation (pickup card generation; automated redemption deferred)
+12. QR handover (send, scan, review, confirm; manual fallback)
 13. Administrative interface and integration (moderation dashboard, staff review)
 14. Testing and security validation (comprehensive security test suite, IDOR checks, race condition validation)
 15. Deployment and final verification
@@ -617,37 +619,41 @@ Implement transactional email notifications using Resend for key report and clai
 
 ---
 
-### Phase 12: QR Code Reference Generation
+### Phase 12: QR Handover
 
 #### 5.78 Objective
-Implement informational pickup reference QR code generation for verified claims. (Automated QR redemption is deferred from the initial MVP).
+Hand approved items over against a signed QR code that staff send through the claim thread and later scan. (Earlier plan: informational card only. Reversed: see `api-design.md` section 20.)
 
 #### 5.79 Scope
-- Pickup reference generation for approved claims (`GET /api/v1/claims/{id}/qr`)
-- Cryptographic reference payload (signed reference token, claim ID, expiry)
-- Student-facing digital pickup card in frontend
-- Explicit exclusion of automated redemption endpoints from MVP
+- Send, view, scan and confirm endpoints (`/claims/{id}/handover`, `/handover/send`, `/handover/scan`, `/handover/confirm`)
+- Signed token `CLF2.<handle>.<expiry>.<signature>` without personal data, 72-hour expiry, revocation on re-send, single redemption
+- QR message in the claim thread; claimant QR card; administrator scan panel (handheld and camera) with mandatory physical-ID confirmation
+- Manual fallback with ID check and reason; legacy PIN behind `PICKUP_PIN_ENABLED`
+- Excluded: single-step redemption, proxy pickup, printable receipts
 
 #### 5.80 Tasks and Subtasks
-- Implement QR code generation utility generating PNG image encoding a non-sensitive claim reference.
-- Restrict endpoint `GET /api/v1/claims/{id}/qr` to approved claims and authorized claimant/admin only.
-- Include explicit architectural disclaimer: QR code is an informational reference card; physical verification and item handover are confirmed by staff in the admin portal, with the claimant's pickup PIN or manually.
-- Document deferred QR redemption requirements for future milestone.
+- Migration 0007 (`handover_tokens`, `claim_messages.kind`), additive.
+- Token signing and verification, conditional single-use redemption under the item, claim, token lock order.
+- Reuse separation of duties (`authz.forbid_staff_conflict`) on send, scan and confirm.
+- Audit lines for send, revoke, scan, refusal, expiry and confirmation.
+- Frontend: `HandoverQrCard`, QR bubble in `ClaimMessagesThread`, `ScanHandover` and `QrCameraScanner` (decoder served locally), manual dialog with ID box and reason.
 
 #### 5.81 Dependencies
 - Phase 4: Authentication and authorization.
 - Phase 9: Claim verification.
 
 #### 5.82 Expected Deliverables
-- QR reference generation endpoint.
-- Student pickup card component.
+- QR handover endpoints and migration 0007.
+- Claimant QR card, conversation QR message, administrator scan panel.
 
 #### 5.83 Testing Requirements
-- Claims not in `approved` status cannot generate QR codes (HTTP 400/403).
-- Unrelated users cannot fetch QR code.
+- Forged, tampered, expired, revoked and redeemed codes are refused; scanning never releases an item; confirmation needs the ID check.
+- Unrelated users cannot fetch a QR code; messages, previews, notifications and e-mails never contain it.
+- Concurrent confirmations and QR-versus-manual races have one winner (PostgreSQL).
+- Full browser workflow (Playwright) including the camera decoder loading from this site.
 
 #### 5.84 Completion Criteria
-- Informational QR generation works securely without introducing premature redemption logic.
+- QR handover completes once, with an audit trail, and the PIN can be switched off.
 
 ---
 
@@ -815,7 +821,7 @@ Implementation tasks are classified by priority to ensure the team delivers mand
 | Claim submission and verification | 9 | Must Have | 3, 4, 7 | Pessimistic locking works; IDOR blocked on claims queue |
 | Private claim messaging | 10 | Must Have | 4, 9 | Messages strictly claim-scoped and private |
 | Email notifications via Resend | 11 | Should Have | 4, 6, 9 | Event notifications fire without leaking staff notes |
-| QR reference generation | 12 | Should Have | 4, 9 | Informational QR generated (redemption deferred) |
+| QR handover | 12 | Must Have | 4, 9 | QR sent, scanned, confirmed once with ID check |
 | Admin moderation interface | 13 | Must Have | 4, 6, 7, 9, 10 | Staff review workflows operational via UI |
 | Security and integration testing | 14 | Must Have | 1-13 | All security scenarios pass (IDOR, race conditions) |
 | Deployment and final verification | 15 | Must Have | 14 | Production environment smoke-tested and operational |
@@ -840,7 +846,7 @@ Implementation tasks are classified by priority to ensure the team delivers mand
 | 9. Claims | 3, 4, 7 | Claims require active items, pessimistic locking, and IDOR protection |
 | 10. Private Messaging | 4, 9 | Messaging requires verified claim context and participant checks |
 | 11. Email Notifications | 4, 6, 9 | Notification logic depends on valid report and claim events |
-| 12. QR Reference | 4, 9 | QR pickup card is generated only for approved claims |
+| 12. QR Handover | 4, 9 | QR is sent only for approved claims and redeems once |
 | 13. Admin Interface | 4, 6, 7, 9, 10 | Admin portal unifies review across reports, items, and claims |
 | 14. Testing & Validation | 1-13 | End-to-end security and integration tests require complete system |
 | 15. Deployment | 14 | Production launch follows rigorous security and functional sign-off |
@@ -869,7 +875,7 @@ flowchart TD
     P4 --> P10
     P6 --> P11["Phase 11: Email Notifications"]
     P9 --> P11
-    P9 --> P12["Phase 12: QR Reference"]
+    P9 --> P12["Phase 12: QR Handover"]
     P6 --> P13["Phase 13: Admin Interface"]
     P7 --> P13
     P9 --> P13
@@ -919,7 +925,7 @@ flowchart TD
 | M9. Claims Ready | Concurrency-safe claims and IDOR protection | Pessimistic locking and note redaction pass | Planned |
 | M10. Messaging Ready | Participant-isolated claim communication | Cross-user messaging blocked | Planned |
 | M11. Email Ready | Resend transactional event notifications | Email sent without exposing staff notes | Planned |
-| M12. QR Reference Ready | Informational claim pickup reference card | QR generated for approved claims | Planned |
+| M12. QR Handover Ready | Signed QR sent, scanned and confirmed | QR redeems once after ID check | Delivered |
 | M13. Admin Portal Ready | Comprehensive moderation frontend | Review queues and actions operational | Planned |
 | M14. Security QA Ready | Complete automated test suite | Zero high/critical security findings | Planned |
 | M15. Deployment Ready | Production launch on Neon, Supabase Storage, and hosting | End-to-end smoke tests pass in production | Planned |
@@ -936,7 +942,7 @@ flowchart TD
 | Student inspects competing claims (BOLA/IDOR) | Privacy violation and claim fraud | `GET /items/{id}/claims` restricted to Administrator strictly; students only access `/users/me/claims` |
 | Internal staff review notes leaked to students | Exposure of confidential moderation rationale | Strict schema separation: `ClaimStatusHistoryPublicResponse` redacts `note` field; private notes visible only to admins |
 | Malicious file upload to storage | Malware distribution or code execution | Magic-byte content inspection via `python-magic`, 5MB cap, allowlist MIME types, private bucket with no public access |
-| Unresolved QR redemption complexity blocks MVP | Schedule delays and security vulnerabilities | Automated QR redemption explicitly deferred from MVP; QR serves as informational pickup reference card |
+| QR redemption complexity | Schedule delays and security vulnerabilities | Mitigated: redemption is a read-only scan plus a separate ID-verified, one-time confirmation (`api-design.md` section 20) |
 
 ---
 
@@ -948,7 +954,7 @@ All architectural decisions identified during the technical documentation audit 
 2. **Canonical Item Creation (AUD-CRIT-002):** Established. Approved `found` reports create canonical items (`item_status = 'active'`) and transfer photos. Approved `missing` reports remain inquiry records in `item_reports` and do not create catalog items. Direct desk drop-offs are handled via `POST /api/v1/items` (Admin only).
 3. **Claims Authorization (AUD-CRIT-003):** Established. `GET /api/v1/items/{item_id}/claims` is strictly restricted to `Administrator`. Students access only their own claims via `/users/me/claims` or `/claims/{id}`.
 4. **Internal Staff Notes (AUD-CRIT-004):** Established. Internal staff notes in `claims.review_note` and `claim_status_history.note` are redacted from student responses via separate Pydantic response models (`ClaimStatusHistoryPublicResponse` vs `ClaimStatusHistoryAdminResponse`).
-5. **QR Code Workflow (AUD-CRIT-005):** Established. Automated QR redemption (`POST /api/v1/claims/redeem`) is deferred from the initial MVP. QR codes serve as informational reference cards for pickup; handover is confirmed by staff in the admin portal, with the claimant's pickup PIN (added in Phase 2) or manually.
+5. **QR Code Workflow (AUD-CRIT-005):** Superseded. QR redemption is implemented as scan then confirm (`api-design.md` section 20); the earlier deferral no longer applies. Original text: Automated QR redemption (`POST /api/v1/claims/redeem`) was deferred from the initial MVP. QR codes served as informational reference cards for pickup; handover is confirmed by staff in the admin portal, with the claimant's pickup PIN (added in Phase 2) or manually.
 6. **Implementation Dependencies (AUD-CRIT-006):** Established. Storage and photo ingestion foundation is scheduled in Phase 5, before Reporting in Phase 6.
 7. **Administrator Provisioning:** Established. Invitation-based provisioning during user synchronization; the first administrator is created with `python -m app.cli create-admin`.
 8. **Catalog Visibility:** Established. Students query `item_status = 'active'` only; missing reports and non-active items are excluded.

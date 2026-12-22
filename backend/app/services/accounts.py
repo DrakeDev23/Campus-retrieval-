@@ -19,7 +19,7 @@ from app.models.enums import ClaimStatus, ReportStatus
 from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
 from app.models.user import User
-from app.services import administrators, claims, clerk_users, storage
+from app.services import administrators, claims, clerk_users, lost_items, storage
 from app.services.common import conflict, forbidden, is_admin, not_found, utcnow
 
 logger = logging.getLogger(__name__)
@@ -88,6 +88,7 @@ def delete_account(db: Session, user: User) -> None:
     ):
         orphan_keys.append(photo.s3_object_key)
         db.delete(photo)
+    orphan_keys.extend(lost_items.withdraw_for_deleted_user(db, user))
 
     clerk_user_id = user.clerk_user_id
     user.email = f"deleted-{user.id}@deleted.invalid"

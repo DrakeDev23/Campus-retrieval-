@@ -7,7 +7,7 @@ from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import audit
-from app.models.claim import Claim
+from app.models.claim import ACTIVE_CLAIM_STATUSES, Claim
 from app.models.claim_status_history import ClaimStatusHistory
 from app.models.enums import ClaimStatus, ItemStatus
 from app.models.item import Item, is_sensitive_category
@@ -15,7 +15,8 @@ from app.models.item_photo import ItemPhoto
 from app.models.user import User
 from app.schemas.common import Page
 from app.schemas.item import ItemAdminDetail, ItemAdminSummary, ItemCreate, ItemDetail, ItemStatusUpdate, ItemSummary, ItemUpdate
-from app.services import authz, email as notifications, photos, privacy, storage
+from app.core.errors import api_error
+from app.services import authz, email as notifications, handover, photos, privacy, storage
 from app.services.common import escape_like, is_admin, lock_row, not_found, unprocessable, users_by_id, utcnow
 
 _MANUAL_TRANSITIONS = {
@@ -48,6 +49,8 @@ def _summary_data(item: Item, model, viewer: User | None = None) -> dict:
     data = {c: getattr(item, c) for c in model.model_fields if hasattr(item, c)}
     if viewer is not None and not is_admin(viewer):
         data.update({k: v for k, v in privacy.public_item_text(item).items() if k in data})
+        if "is_own_report" in model.model_fields:
+            data["is_own_report"] = item.reported_by_user_id == viewer.id  # a flag only: the reporter's id is never sent
     return data
 
 
@@ -177,7 +180,8 @@ def update(db: Session, admin: User, item_id: uuid.UUID, body: ItemUpdate) -> It
 
 def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatusUpdate) -> tuple[Item, list]:
     """Manual lifecycle step under the item row lock (same lock as claim review).
-    claimed -> resolved: handover confirmed; the approved claim becomes `closed`.
+    claimed -> resolved: MANUAL handover, the fallback when the QR code cannot be used (the QR path is
+    `handover.confirm`). It needs `id_verified` and a reason; both are recorded. The approved claim becomes `closed`.
     claimed -> active: approval revoked; the approved claim becomes `rejected` and the item can
     be claimed again. Claims rejected earlier as competing stay rejected: those students must
     submit a new claim.
@@ -187,6 +191,14 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
     if target not in _MANUAL_TRANSITIONS.get(ItemStatus(item.item_status), set()):
         hint = " Items become claimed by approving a claim." if target == ItemStatus.CLAIMED else ""
         raise unprocessable(f"An item cannot move from {item.item_status} to {target}.{hint}")
+
+    if target == ItemStatus.RESOLVED:
+        if not body.id_verified:
+            audit.record("handover_confirm_refused", admin.id, "item", item.id, outcome="id_not_verified", via="manual")
+            raise api_error(422, "Confirm that you checked the student's physical ID before handing over the item.", reason="id_not_verified")
+        if not body.note:
+            audit.record("handover_confirm_refused", admin.id, "item", item.id, outcome="reason_required", via="manual")
+            raise api_error(422, "Give the reason for a manual handover (for example, the QR code could not be scanned).", reason="reason_required")
 
     now = utcnow()
     emails = []
@@ -207,15 +219,18 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
     for claim in claims:  # nothing has been changed yet; refuse before touching any of them
         authz.forbid_own_claim(admin, claim, action="item_status_change")
     for claim in claims:
+        history_note = f"Manual handover (student ID verified): {body.note}" if target == ItemStatus.RESOLVED else body.note or default_note
         db.add(
             ClaimStatusHistory(
                 claim_id=claim.id,
                 previous_status=claim.claim_status,
                 new_status=new_claim_status,
                 changed_by_user_id=admin.id,
-                note=body.note or default_note,
+                note=history_note,
             )
         )
+        if target in (ItemStatus.RESOLVED, ItemStatus.ACTIVE):  # the claim leaves `approved`: its QR code must stop working
+            handover.revoke_open(db, claim.id, admin, now, reason="manual_handover" if target == ItemStatus.RESOLVED else "approval_revoked")
         claim.claim_status = new_claim_status
         claim.resolved_at = now
         if new_claim_status == ClaimStatus.REJECTED:
@@ -233,6 +248,9 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
         "item_status_changed", admin.id, "item", item.id,
         previous=previous, new=target, claims_updated=len(claims),
     )
+    if target == ItemStatus.RESOLVED:
+        for claim in claims:
+            audit.record("handover_confirmed", admin.id, "claim", claim.id, item_id=item.id, via="manual", id_verified=True, at=now.isoformat())
 
     claimants = users_by_id(db, (c.claimant_user_id for c in claims))
     build = {
@@ -242,6 +260,39 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
     }[target]
     emails = [build(claimants[c.claimant_user_id].email, privacy.display_title(item)) for c in claims if c.claimant_user_id in claimants]
     return item, emails
+
+
+def delete_item(db: Session, admin: User, item_id: uuid.UUID) -> None:
+    """Remove an item from the system (soft delete: `deleted_at` is set, the row stays).
+
+    The item disappears from every list and lookup, for staff and students. Its claims, messages, status history and
+    handover records are kept, so the audit trail stays complete. Refused while a claim is pending or approved: those
+    students are still waiting, so staff must reject the claims, release or complete the handover first. The photos are
+    removed from storage, because a deleted item has no use for them and they may show personal belongings."""
+    item = visible_item(db, admin, item_id, lock=True)
+    open_claims = db.scalar(
+        select(func.count()).select_from(Claim).where(
+            Claim.item_id == item.id, Claim.claim_status.in_(ACTIVE_CLAIM_STATUSES), Claim.deleted_at.is_(None)
+        )
+    )
+    if open_claims:
+        audit.record("item_delete_refused", admin.id, "item", item.id, outcome="open_claims", open_claims=open_claims)
+        raise api_error(
+            409,
+            f"This item has {open_claims} open claim{'s' if open_claims != 1 else ''}. Reject the pending claims, or finish or "
+            "release the approved one, before deleting it. To keep the record but hide it, archive it instead.",
+            reason="open_claims",
+            open_claims=open_claims,
+        )
+    photos_to_remove = list(db.scalars(select(ItemPhoto).where(ItemPhoto.item_id == item.id)))
+    keys = [p.s3_object_key for p in photos_to_remove]
+    for photo in photos_to_remove:
+        db.delete(photo)
+    item.deleted_at = utcnow()
+    db.commit()
+    audit.record("item_deleted", admin.id, "item", item.id, status=item.item_status, photos_removed=len(keys))
+    for key in keys:  # after the commit, so a failed commit never leaves rows pointing at deleted files
+        storage.delete_object(key)
 
 
 def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None) -> ItemPhoto:

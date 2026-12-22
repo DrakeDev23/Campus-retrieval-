@@ -9,7 +9,7 @@ const ACTIONS = [
     id: 'lost',
     title: 'Report a Lost Item',
     desc: 'Submit details about a missing belonging on campus.',
-    to: reportNewPath(REPORT_TYPE.MISSING),
+    to: ROUTES.lostItemNew,
     actionText: 'Report lost item',
     primary: true,
     elevation: true,

@@ -6,11 +6,12 @@ import { queryKeys } from '../../api/queryKeys';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { ITEM_STATUS } from '../../constants/enums';
 import { categoryLabel } from '../../constants/catalog';
-import { ROUTES, adminItemClaimsPath, adminItemPath, claimItemPath } from '../../routes/paths';
+import { ROUTES, adminItemClaimsPath, adminItemPath, claimDetailPath, claimItemPath } from '../../routes/paths';
 import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
 import { primaryButton, secondaryButton, linkClass } from '../../components/ui/styles';
+import { useActiveClaim } from '../claims/useActiveClaim';
 import ItemPhotoGallery from './ItemPhotoGallery';
 import ItemStatusBadge from './ItemStatusBadge';
 import { formatCalendarDate, formatTimestamp } from './format';
@@ -22,6 +23,8 @@ export default function ItemDetailPage() {
 
   const returnSearch = typeof location.state?.returnSearch === 'string' ? location.state.returnSearch : '';
   const backTo = returnSearch ? `${ROUTES.items}?${returnSearch}` : ROUTES.items;
+
+  const activeClaim = useActiveClaim(itemId, isStudent);
 
   const query = useQuery({
     queryKey: queryKeys.items.detail(itemId),
@@ -62,7 +65,8 @@ export default function ItemDetailPage() {
   }
 
   const item = query.data;
-  const canClaim = isStudent && item.item_status === ITEM_STATUS.ACTIVE;
+  const isOwnReport = Boolean(item.is_own_report);
+  const canClaim = isStudent && !isOwnReport && item.item_status === ITEM_STATUS.ACTIVE;
   const facts = [
     ['Found at', item.location_found_or_lost || 'Not recorded'],
     ['Found on', formatCalendarDate(item.found_date)],
@@ -111,11 +115,32 @@ export default function ItemDetailPage() {
                   <p className="mt-1 text-sm text-slate-600 leading-relaxed">
                     Submit a claim with details only the owner would know. Campus Security reviews every claim before the item is released for pickup.
                   </p>
-                  <Link to={claimItemPath(item.id)} className={`${primaryButton} mt-4 w-full sm:w-auto`}>
-                    Claim this item
-                  </Link>
+                  {activeClaim.claim ? (
+                    <>
+                      <button type="button" disabled className={`${primaryButton} mt-4 w-full sm:w-auto`}>
+                        Claim submitted
+                      </button>
+                      <p className="mt-2 text-sm text-slate-600" role="status">
+                        You already have a claim on this item. You can claim it again only if staff reject it.{' '}
+                        <Link to={claimDetailPath(activeClaim.claim.id)} className={linkClass}>
+                          View my claim
+                        </Link>
+                      </p>
+                    </>
+                  ) : (
+                    <Link to={claimItemPath(item.id)} className={`${primaryButton} mt-4 w-full sm:w-auto`}>
+                      Claim Item
+                    </Link>
+                  )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {isStudent && isOwnReport && item.item_status === ITEM_STATUS.ACTIVE && (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-5">
+              <p className="text-sm font-semibold text-slate-900">Your Report</p>
+              <p className="mt-1 text-sm text-slate-600">You reported this found item, so you cannot claim it. Staff will return it to its owner.</p>
             </div>
           )}
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createReport } from '../../api/services/reportsService';
 import { queryKeys } from '../../api/queryKeys';
@@ -7,7 +7,7 @@ import { invalidateKeys } from '../../api/invalidate';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { REPORT_TYPE } from '../../constants/enums';
 import { homePathForRole } from '../../auth/guards';
-import { reportDetailPath } from '../../routes/paths';
+import { ROUTES, reportDetailPath } from '../../routes/paths';
 import FormError from '../../components/ui/FormError';
 import PhotoPicker from '../../components/ui/PhotoPicker';
 import { fieldErrorsFrom } from '../../components/ui/formErrors';
@@ -15,17 +15,18 @@ import { cardPadded, linkClass, primaryButton, secondaryButton } from '../../com
 import ReportFields from './ReportFields';
 import { localToday, reportCopy, validateReport } from './reportForm';
 
-const TYPES = [
-  { value: REPORT_TYPE.MISSING, label: 'I lost something' },
-  { value: REPORT_TYPE.FOUND, label: 'I found something' },
-];
-
 export default function ReportFormPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [params] = useSearchParams();
+  if (params.get('type') === REPORT_TYPE.MISSING) return <Navigate to={ROUTES.lostItemNew} replace />;
+  return <FoundReportForm />;
+}
+
+function FoundReportForm() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { role } = useCurrentUser();
-  const type = searchParams.get('type') === REPORT_TYPE.FOUND ? REPORT_TYPE.FOUND : REPORT_TYPE.MISSING;
+  // This form only reports FOUND items. Lost items have their own workflow, so the old `?type=missing` links land there.
+  const type = REPORT_TYPE.FOUND;
   const copy = reportCopy(type);
 
   const [values, setValues] = useState({ title: '', description: '', location: '', reported_date: localToday(), category: '' });
@@ -82,30 +83,13 @@ export default function ReportFormPage() {
       </header>
 
       <form onSubmit={submit} noValidate className={`${cardPadded} space-y-5`} aria-busy={mutation.isPending}>
-        <fieldset>
-          <legend className="block text-xs font-semibold text-slate-600 mb-2">Report type</legend>
-          <div className="inline-flex rounded-lg border border-slate-300 p-1 bg-slate-50">
-            {TYPES.map((t) => (
-              <label
-                key={t.value}
-                className={`cursor-pointer px-3 py-1.5 rounded-md text-sm font-semibold focus-within:ring-2 focus-within:ring-blue-500 ${
-                  type === t.value ? 'bg-white shadow-sm text-blue-700' : 'text-slate-600'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="report_type"
-                  value={t.value}
-                  checked={type === t.value}
-                  onChange={() => setSearchParams({ type: t.value }, { replace: true })}
-                  className="sr-only"
-                  disabled={mutation.isPending}
-                />
-                {t.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <p className="text-sm text-slate-600">
+          Lost something instead?{' '}
+          <Link to={ROUTES.lostItemNew} className={linkClass}>
+            Report a lost item
+          </Link>
+          .
+        </p>
 
         <ReportFields idPrefix="report" type={type} values={values} errors={errors} onChange={update} disabled={mutation.isPending} />
 

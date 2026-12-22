@@ -1,11 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
+import { useProfilePhoto } from '../../auth/identityContext';
+import Avatar from '../ui/Avatar';
+import ProfilePhotoDialog from './ProfilePhotoDialog';
+import { useNotifications } from '../../hooks/useNotifications';
 import { ROLE, ROLE_LABEL } from '../../constants/enums';
 import { displayName } from '../../features/home/displayName';
 import { NAVIGATION } from '../../routes/navigation';
 import { ROUTES } from '../../routes/paths';
-import { LogOut, Menu, Search, X } from './icons';
+import { Camera, LogOut, Menu, Search, X } from './icons';
 
 const ACCENT = {
   [ROLE.STUDENT]: { solid: 'bg-blue-600', hover: 'hover:bg-blue-700', text: 'text-blue-600', portal: 'Student Portal' },
@@ -14,22 +18,19 @@ const ACCENT = {
 
 const focusRing = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
-function initialsFor(name) {
-  const parts = name.split(/[\s._-]+/).filter(Boolean);
-  return (parts.slice(0, 2).map((p) => p[0]).join('') || '?').toUpperCase();
-}
-
 export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose, closeButtonRef }) {
   const { user, role, signOut } = useCurrentUser();
   const links = NAVIGATION[role] || [];
   const accent = ACCENT[role] || ACCENT[ROLE.STUDENT];
   const name = displayName(user);
-  const initials = initialsFor(name);
+  const photo = useProfilePhoto();
+  const [photoOpen, setPhotoOpen] = useState(false);
   const collapsed = layout === 'collapsed';
+  const { unreadCount } = useNotifications();
 
   const navClass = ({ isActive }) =>
     [
-      'flex items-center rounded-xl text-xs font-semibold transition',
+      'relative flex items-center rounded-xl text-xs font-semibold transition',
       focusRing,
       collapsed ? 'w-11 h-11 justify-center' : 'w-full gap-3 px-3 py-2.5',
       isActive ? `${accent.solid} text-white shadow-sm` : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80',
@@ -93,19 +94,33 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
         )}
         {links.map((link) => {
           const Icon = link.icon;
+          const unread = link.unreadBadge ? unreadCount : 0;
+          const badgeText = unread > 99 ? '99+' : String(unread);
+          const unreadLabel = unread ? `${link.label}, ${unread} unread` : link.label;
           return (
             <NavLink
               key={link.to}
               to={link.to}
               end={link.end}
               className={navClass}
-              aria-label={collapsed ? link.label : undefined}
-              title={collapsed ? link.label : undefined}
+              aria-label={collapsed || unread ? unreadLabel : undefined}
+              title={collapsed ? unreadLabel : undefined}
             >
               {({ isActive }) => (
                 <>
                   {Icon && <Icon className={`shrink-0 ${collapsed ? 'w-5 h-5' : 'w-4 h-4'} ${isActive ? 'text-white' : 'text-slate-400'}`} />}
-                  {!collapsed && <span>{link.label}</span>}
+                  {!collapsed && <span className="flex-1">{link.label}</span>}
+                  {unread > 0 && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="unread-badge"
+                      className={`min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center ${
+                        collapsed ? 'absolute -top-1 -right-1' : ''
+                      }`}
+                    >
+                      {badgeText}
+                    </span>
+                  )}
                 </>
               )}
             </NavLink>
@@ -118,11 +133,11 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
           <button
             type="button"
             onClick={onToggleCollapse}
-            className={`w-10 h-10 rounded-xl text-white font-bold flex items-center justify-center text-xs shadow-sm ${accent.solid} ${accent.hover} ${focusRing}`}
+            className={`rounded-full ${focusRing}`}
             aria-label={`Expand sidebar. Signed in as ${user.email}, ${ROLE_LABEL[role]}`}
             title={`${name} · ${ROLE_LABEL[role]}`}
           >
-            {initials}
+            <Avatar url={photo.url} name={name} />
           </button>
           <button
             type="button"
@@ -139,9 +154,22 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
           <div className="p-3 rounded-xl bg-white border border-slate-200/90">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <span aria-hidden="true" className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center text-xs text-white shrink-0 ${accent.solid}`}>
-                  {initials}
-                </span>
+                {photo.canChange ? (
+                  <button
+                    type="button"
+                    onClick={() => setPhotoOpen(true)}
+                    className={`group relative rounded-full ${focusRing}`}
+                    aria-label={photo.url ? 'Change profile photo' : 'Add a profile photo'}
+                    title={photo.url ? 'Change profile photo' : 'Add a profile photo'}
+                  >
+                    <Avatar url={photo.url} name={name} />
+                    <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-300 shadow-sm group-hover:text-slate-900">
+                      <Camera className="w-2.5 h-2.5" />
+                    </span>
+                  </button>
+                ) : (
+                  <Avatar url={photo.url} name={name} />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-slate-900 truncate leading-tight">{name}</p>
                   <p className="text-[11px] text-slate-500 truncate" title={user.email}>{user.email}</p>
@@ -167,6 +195,7 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
           </div>
         </div>
       )}
+      <ProfilePhotoDialog open={photoOpen} onClose={() => setPhotoOpen(false)} name={name} />
     </div>
   );
 }

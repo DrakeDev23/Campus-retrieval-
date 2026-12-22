@@ -366,7 +366,7 @@ def test_verify_after_approval_was_revoked_or_manual_handover(client, h):
 def test_manual_handover_still_works_with_an_issued_pin(client, h):
     item, claim = approved_claim(client, h)
     pin = issue(client, h, claim)
-    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved"}, headers=h["admin"]).status_code == 200
+    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved", "id_verified": True, "note": "QR code unavailable"}, headers=h["admin"]).status_code == 200
     assert client.get(f"{API}/claims/{claim['id']}", headers=h["admin"]).json()["claim_status"] == "closed"
     assert verify(client, h, claim, pin).status_code == 409
 
@@ -410,7 +410,7 @@ def test_pin_never_appears_in_other_claim_responses_or_logs(client, h, caplog):
 def test_existing_claim_lifecycle_is_unchanged(client, h):
     item, claim = approved_claim(client, h)
     assert client.get(f"{API}/claims/{claim['id']}/qr", headers=h["alice"]).status_code == 200
-    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved"}, headers=h["admin"]).status_code == 200
+    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved", "id_verified": True, "note": "QR code unavailable"}, headers=h["admin"]).status_code == 200
 
 
 # ---- transaction integrity (audit M1) ------------------------------------------------------

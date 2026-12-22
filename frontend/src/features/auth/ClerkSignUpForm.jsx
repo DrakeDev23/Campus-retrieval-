@@ -39,7 +39,6 @@ export default function ClerkSignUpForm() {
   const [values, setValues] = useState(INITIAL);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
-  const [showPasswords, setShowPasswords] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
@@ -105,7 +104,6 @@ export default function ClerkSignUpForm() {
   }
 
   const shared = { onChange: handleChange, onBlur: handleBlur };
-  const toggle = { visible: showPasswords, onToggle: () => setShowPasswords((v) => !v) };
 
   return (
     <div>
@@ -149,8 +147,8 @@ export default function ClerkSignUpForm() {
         />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <PasswordField label="Password" name="password" autoComplete="new-password" placeholder="Create a password" hint={PASSWORD_HINT} icon={Lock} controlLabel="passwords" value={values.password} error={errors?.password} {...toggle} {...shared} />
-          <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" placeholder="Re-enter password" icon={Lock} controlLabel="passwords" value={values.confirmPassword} error={errors?.confirmPassword} {...toggle} {...shared} />
+          <PasswordField label="Password" name="password" autoComplete="new-password" placeholder="Create a password" hint={PASSWORD_HINT} icon={Lock} controlLabel="password" value={values.password} error={errors?.password} {...shared} />
+          <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" placeholder="Re-enter password" icon={Lock} controlLabel="password confirmation" value={values.confirmPassword} error={errors?.confirmPassword} {...shared} />
         </div>
 
         <div id="clerk-captcha" />

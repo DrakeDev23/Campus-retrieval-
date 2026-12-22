@@ -55,6 +55,12 @@ cp backend/.env.example backend/.env      # fill in Clerk, Supabase and Resend v
 cp frontend/.env.example frontend/.env
 docker compose up --build
 ```
+**Photos without Supabase (development).** Set `STORAGE_BACKEND=local` in `backend/.env`. Photos are then saved on
+disk (`LOCAL_STORAGE_DIR`, in Docker the `photo-data` volume) and shown through short-lived signed links served by
+the backend, so they stay as private as in the Supabase bucket. Staging and production refuse to start with it.
+Without either Supabase settings or local mode, photo uploads answer 503 with "Photo storage is not set up", and
+reports without a photo still work.
+
 
 The backend container runs `alembic upgrade head` and then uvicorn on port 8000, with
 `ENVIRONMENT=development`. Compose starts a local PostgreSQL; set `COMPOSE_DATABASE_URL` to use
@@ -195,7 +201,7 @@ for other roles.
   "Competing claim approved"; a concurrent second approval gets 409. Students never receive
   `review_note`, reviewer IDs or history notes.
 - **Item status:** manual transitions are `active -> archived` (pending claims are rejected),
-  `claimed -> resolved` (handover confirmed; the approved claim becomes `closed`) and
+  `claimed -> resolved` (manual handover, the fallback when the QR cannot be scanned: needs `id_verified: true` and a `note` with the reason; the approved claim becomes `closed`, any open QR is revoked) and
   `claimed -> active` (not collected: the approved claim becomes `rejected`, the claimant is
   emailed, and the item can be claimed again). Anything else is 422.
 - **Messages:** threads on `withdrawn` or `closed` claims accept no new messages (409). An

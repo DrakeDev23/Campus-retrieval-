@@ -110,9 +110,9 @@ def approved_own_claim(client, h, users, Session):
 @pytest.mark.parametrize("target", ["resolved", "active"])
 def test_promoted_claimant_cannot_close_or_revoke_their_own_approved_claim(client, h, users, Session, admin2, target):
     item, claim = approved_own_claim(client, h, users, Session)
-    own_claim_error(client.patch(f"{API}/items/{item['id']}/status", json={"item_status": target}, headers=h["alice"]))
+    own_claim_error(client.patch(f"{API}/items/{item['id']}/status", json={"item_status": target, "id_verified": True, "note": "QR code unavailable"}, headers=h["alice"]))
     assert claim_state(client, h, claim["id"], item["id"]) == ("approved", "claimed")
-    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": target}, headers=admin2).status_code == 200
+    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": target, "id_verified": True, "note": "QR code unavailable"}, headers=admin2).status_code == 200
 
 
 def test_promoted_claimant_cannot_archive_an_item_with_their_own_pending_claim(client, h, users, Session, admin2):
@@ -134,7 +134,7 @@ def test_status_change_is_allowed_when_it_does_not_touch_the_administrators_own_
     other = create_item(client, h["admin"], title="Red Umbrella", category="umbrella")
     own_pending = submit_claim(client, h["alice"], other["id"]).json()
     promote(Session, users["alice"][0])
-    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved"}, headers=h["alice"]).status_code == 200
+    assert client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved", "id_verified": True, "note": "QR code unavailable"}, headers=h["alice"]).status_code == 200
     assert client.get(f"{API}/claims/{bobs['id']}", headers=h["admin"]).json()["claim_status"] == "closed"
     assert client.get(f"{API}/claims/{own_pending['id']}", headers=h["admin"]).json()["claim_status"] == "pending_review"
 
@@ -182,7 +182,7 @@ def test_normal_administrator_work_is_unchanged(client, h, admin2):
     other = create_item(client, h["admin"], title="Keys", category="keys")
     c2 = submit_claim(client, h["bob"], other["id"]).json()
     client.patch(f"{API}/claims/{c2['id']}/review", json={"decision": "approved"}, headers=h["admin"])
-    assert client.patch(f"{API}/items/{other['id']}/status", json={"item_status": "resolved"}, headers=admin2).status_code == 200
+    assert client.patch(f"{API}/items/{other['id']}/status", json={"item_status": "resolved", "id_verified": True, "note": "QR code unavailable"}, headers=admin2).status_code == 200
 
 
 # ---- promotion ------------------------------------------------------------------------------

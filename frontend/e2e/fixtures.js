@@ -61,7 +61,7 @@ export const test = base.extend({
     async ({}, use) => {
       const ctx = await playwrightRequest.newContext();
       const res = await ctx.post(`${API_URL}/__e2e__/reset`);
-      expect(res.ok()).toBeTruthy();
+      expect(res.ok(), `test database reset failed: HTTP ${res.status()} ${(await res.text()).slice(0, 300)}`).toBeTruthy();
       await ctx.dispose();
       await use();
     },

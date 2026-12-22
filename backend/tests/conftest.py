@@ -66,6 +66,15 @@ def _reset_rate_limits():
     limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def _storage_mode(monkeypatch, tmp_path):
+    """Tests decide their storage mode themselves, whatever the developer's backend/.env says (it may set
+    STORAGE_BACKEND=local). Default: Supabase, through the in-memory fake when a test asks for `supabase`.
+    Local mode, when a test switches to it, writes under a temporary directory, never into the repository."""
+    monkeypatch.setattr(settings, "STORAGE_BACKEND", "supabase")
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path / "local-storage"))
+
+
 @pytest.fixture
 def supabase(monkeypatch):
     """The private storage bucket, in memory. `supabase.objects` maps key -> StoredObject."""

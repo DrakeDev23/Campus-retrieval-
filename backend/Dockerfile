@@ -15,7 +15,9 @@ RUN pip install -r requirements.txt -c constraints.txt
 COPY alembic.ini docker-entrypoint.sh ./
 COPY alembic ./alembic
 COPY app ./app
-RUN useradd --create-home --uid 10001 app && chown -R app /app
+# local-storage: photo folder for STORAGE_BACKEND=local (development). Created here so a Docker volume mounted on it
+# starts out owned by the app user.
+RUN useradd --create-home --uid 10001 app && mkdir -p /app/local-storage && chown -R app /app
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \

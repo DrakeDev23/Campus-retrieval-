@@ -43,7 +43,7 @@ If you are an incoming AI agent or software engineer tasked with building or imp
 - **Describes the original design intent:** `system-architecture.md`, `module-design.md`, `implementation-plan.md`. They are consistent with the code at module level but were not re-verified line by line.
 - **Historical:** `documentation-review.md` (design review before implementation) and `archive/frontend-history/`.
 - **Built in Phase 2:** PIN handover verification (`api-design.md` §19, `security-design.md` §12.6).
-- **Phase 2 (not built):** faculty role, department routing, proxy pickup, automated QR redemption, receipts, notification inbox, message attachments, read receipts and unread badges, separate floor/room fields.
+- **Phase 2 (not built):** faculty role, department routing, proxy pickup, printable receipts, full notification inbox, message attachments, read receipts, separate floor/room fields.
 
 ---
 

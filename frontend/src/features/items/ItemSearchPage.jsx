@@ -1,14 +1,15 @@
-import React, { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { listItems } from '../../api/services/itemsService';
 import { queryKeys } from '../../api/queryKeys';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { PAGINATION } from '../../constants/enums';
-import { ROUTES, reportNewPath } from '../../routes/paths';
+import { ROUTES } from '../../routes/paths';
 import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
+import Notice from '../../components/ui/Notice';
 import ItemFilters from './ItemFilters';
 import ItemResultCard from './ItemResultCard';
 import Pagination from './Pagination';
@@ -18,6 +19,8 @@ const linkButton = 'px-4 py-2 rounded-lg bg-white border border-slate-300 text-s
 
 export default function ItemSearchPage() {
   const { isAdmin } = useCurrentUser();
+  const location = useLocation();
+  const [flash, setFlash] = useState(location.state?.flash || null);
   const [searchParams, setSearchParams] = useSearchParams();
   const search = useMemo(() => readItemSearch(searchParams), [searchParams]);
   const returnSearch = toSearchParams(search).toString();
@@ -46,6 +49,12 @@ export default function ItemSearchPage() {
             : 'Items turned in on campus that are waiting for their owners. Open an item to see photos and claim it.'}
         </p>
       </header>
+
+      {flash && (
+        <Notice tone="success" onDismiss={() => setFlash(null)}>
+          {flash}
+        </Notice>
+      )}
 
       <ItemFilters search={search} onChange={updateFilters} onClear={clearFilters} />
 
@@ -101,8 +110,8 @@ function Results({ query, search, returnSearch, onClear, onPageChange, isAdmin }
               Clear filters
             </button>
             {!isAdmin && (
-              <Link to={reportNewPath('missing')} className={linkButton}>
-                Report a missing item
+              <Link to={ROUTES.lostItemNew} className={linkButton}>
+                Report a lost item
               </Link>
             )}
           </div>
@@ -124,7 +133,7 @@ function Results({ query, search, returnSearch, onClear, onPageChange, isAdmin }
       </p>
       <ul className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 transition-opacity ${updating ? 'opacity-60' : ''}`}>
         {items.map((item) => (
-          <ItemResultCard key={item.id} item={item} returnSearch={returnSearch} />
+          <ItemResultCard key={item.id} item={item} returnSearch={returnSearch} isAdmin={isAdmin} />
         ))}
       </ul>
       <Pagination page={search.page} totalPages={totalPages} onPageChange={onPageChange} disabled={updating} />

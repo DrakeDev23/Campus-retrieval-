@@ -28,6 +28,9 @@ services:
     environment:
       ENVIRONMENT: development
       DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgresql://postgres:postgres@db:5432/campus_retrieval}
+    volumes:
+      # Photos when backend/.env has STORAGE_BACKEND=local. Kept across rebuilds; `docker compose down -v` deletes them.
+      - photo-data:/app/local-storage
     ports:
       - "8000:8000"
     depends_on:
@@ -55,3 +58,4 @@ services:
 
 volumes:
   db-data:
+  photo-data:

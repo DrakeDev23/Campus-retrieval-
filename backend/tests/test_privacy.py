@@ -70,7 +70,7 @@ def test_emails_never_contain_the_raw_sensitive_title(client, h, emails):
     claim_id = submit_claim(client, h["alice"], item["id"]).json()["id"]
     client.post(f"{API}/claims/{claim_id}/messages", json={"content": "Which colour is the lanyard?"}, headers=h["admin"])
     client.patch(f"{API}/claims/{claim_id}/review", json={"decision": "approved"}, headers=h["admin"])
-    client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved"}, headers=h["admin"])
+    client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved", "id_verified": True, "note": "QR code unavailable"}, headers=h["admin"])
 
     assert len(emails) >= 4
     for message in emails:

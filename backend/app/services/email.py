@@ -92,9 +92,25 @@ def claim_message_received(to: str, item_title: str) -> Email:
     return Email(to, "New message about your claim", f"Staff sent you a message about your claim for \"{_title(item_title)}\". Sign in to read and reply.{_FOOTER}")
 
 
+def handover_qr_sent(to: str, item_title: str) -> Email:
+    return Email(to, "Your pickup QR code is ready", f"Staff sent you the pickup QR code for \"{_title(item_title)}\" in your claim messages. Sign in to open it, then show it at the lost-and-found desk with your student ID.{_FOOTER}")
+
+
 def handover_confirmed(to: str, item_title: str) -> Email:
     return Email(to, "Item handover recorded", f"Staff recorded that \"{_title(item_title)}\" was handed over to you. If this is not correct, contact the campus lost-and-found office.{_FOOTER}")
 
 
 def approval_revoked(to: str, item_title: str) -> Email:
     return Email(to, "Your claim approval was withdrawn", f"The approval of your claim for \"{_title(item_title)}\" was withdrawn by staff. Contact the campus lost-and-found office if you have questions.{_FOOTER}")
+
+
+def lost_item_potential_match(to: str, title: str) -> Email:
+    return Email(to, "A possible match for your lost item", f"Staff found a possible match for your lost-item report \"{_title(title)}\". Nothing is decided yet: staff will contact you through the portal to verify that it is yours.{_FOOTER}")
+
+
+def lost_item_recovered(to: str, title: str) -> Email:
+    return Email(to, "Your lost item was marked as recovered", f"Staff marked your lost-item report \"{_title(title)}\" as recovered. If this is not correct, contact the campus lost-and-found office.{_FOOTER}")
+
+
+def lost_item_message_received(to: str, title: str) -> Email:
+    return Email(to, "New message about your lost item", f"Staff sent you a message about your lost-item report \"{_title(title)}\". Sign in to read and reply.{_FOOTER}")

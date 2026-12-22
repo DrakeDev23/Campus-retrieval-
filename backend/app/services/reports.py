@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.errors import api_error
 from app.models.enums import ItemStatus, ReportStatus, ReportType, ReviewDecision
 from app.models.item import Item, is_sensitive_category
+from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
 from app.models.user import User
 from app.schemas.common import Page
@@ -121,6 +122,27 @@ def add_photo(db: Session, viewer: User, report_id: uuid.UUID, image: storage.Va
         photo = photos.add_photo(db, image, uploaded, report=report, make_primary=make_primary)
         db.commit()
     return photo
+
+
+def delete_photo(db: Session, viewer: User, report_id: uuid.UUID, photo_id: uuid.UUID) -> None:
+    """Remove a photo from a report that is still pending review. Same people as for uploading: the reporter or an
+    administrator. Once a report is decided its photos belong to the record (or to the item it became, which has
+    its own delete). If the primary photo goes, the oldest remaining one becomes primary."""
+    report = get_for(db, viewer, report_id, lock=True)
+    _require_pending(report, "changed")
+    photo = db.scalar(select(ItemPhoto).where(ItemPhoto.id == photo_id, ItemPhoto.report_id == report.id).with_for_update())
+    if photo is None:
+        raise not_found("report_photo", photo_id)
+    key, was_primary = photo.s3_object_key, photo.is_primary
+    db.delete(photo)
+    db.flush()
+    if was_primary:
+        successor = db.scalar(select(ItemPhoto).where(ItemPhoto.report_id == report.id).order_by(ItemPhoto.uploaded_at, ItemPhoto.id).limit(1))
+        if successor is not None:
+            successor.is_primary = True
+    db.commit()
+    audit.record("report_photo_deleted", viewer.id, "report", report.id, photo_id=photo_id)
+    storage.delete_object(key)  # after the commit: a failed commit must not leave a row pointing at a deleted object
 
 
 def review(db: Session, admin: User, report_id: uuid.UUID, body: ReportReview) -> tuple[ItemReport, Item | None, list]:

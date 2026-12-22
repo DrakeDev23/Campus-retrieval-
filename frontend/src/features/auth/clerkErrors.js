@@ -8,6 +8,8 @@ const PARAM_TO_FIELD = {
   first_name: 'firstName',
   last_name: 'lastName',
   code: 'code',
+  current_password: 'currentPassword',
+  new_password: 'newPassword',
 };
 
 // Clerk's own wording is technical ("Passwords must be 15 characters or more"). These replace it for
@@ -21,6 +23,9 @@ const FRIENDLY = {
   verification_expired: 'That code has expired. Request a new one.',
   verification_failed: 'That code could not be verified. Request a new one.',
   too_many_requests: 'Too many attempts. Wait a minute and try again.',
+  form_password_incorrect: 'Your current password is not correct.',
+  form_password_validation_failed: 'Your current password is not correct.',
+  session_reverification_required: 'For your security, sign out and sign in again, then change your password.',
 };
 
 export function friendlyClerkMessage(code, fallback) {

@@ -9,6 +9,7 @@ export default function ConfirmDialog({
   cancelLabel = 'Cancel',
   tone = 'primary',
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }) {
@@ -51,7 +52,7 @@ export default function ConfirmDialog({
             ref={confirmRef}
             type="button"
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             className={tone === 'danger' ? dangerButton : primaryButton}
           >
             {busy ? 'Working...' : confirmLabel}

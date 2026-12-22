@@ -90,8 +90,9 @@ Behaviour worth knowing:
 - Approving a claim rejects competing pending claims. An administrator can release a claimed item that was not collected (`PATCH /items/{id}/status` with `active`).
 - Deleting an account anonymises the local record. The Clerk identity must be deleted separately in Clerk.
 - There is no mock API or seeded data in the application. Sign-in is Clerk only.
-- Pickup PIN handover: after approval the student generates a 6-digit PIN (shown once, only a hash is stored). The administrator enters it in the Handover tab. Five wrong PINs lock that claim for 30 seconds. Manual confirmation remains available. See `docs/api-design.md` section 19.
-- Automated QR redemption, faculty roles, department routing, proxy pickup, message attachments, read receipts, unread badges and separate floor/room fields are Phase 2 (`docs/product-manager-specification.md` §11).
+- QR handover (primary): after approval an administrator sends a signed pickup QR through the claim's Messages thread (valid 72 hours, a new one revokes the old one). The student shows it with their student ID. The administrator scans it (handheld scanner or camera) in the Handover tab, reviews the claim, ticks that the physical ID was checked and confirms. Scanning alone never releases the item, and a code works once. If the QR cannot be scanned, manual handover needs the ID check and a reason. See `docs/api-design.md` section 20.
+- Legacy pickup PIN: the student-generated 6-digit PIN stays available while `PICKUP_PIN_ENABLED=true` (default) so it can serve as a rollback path. Set it to `false` once the QR flow is verified. See `docs/api-design.md` section 19.
+- Faculty roles, department routing, proxy pickup, message attachments, read receipts, printable release receipts and separate floor/room fields are Phase 2 (`docs/product-manager-specification.md` §11).
 - The nginx image sends a report-only Content-Security-Policy by default. Enforce one after checking it against your Clerk and Supabase hosts (`frontend/README.md`).
 
 ## Running and deploying
@@ -161,8 +162,8 @@ Not built yet. Each item is planned, not available:
 - Classroom sweep intake
 - Department routing
 - Proxy pickup
-- Automated QR redemption (`POST /claims/redeem`). The QR pickup card is informational only.
-- In-app notification inbox. Notifications are sent by e-mail only.
+- A single-step `POST /claims/redeem`. QR handover is two steps by design: scan, then confirm after the ID check.
+- A full notification inbox. In-app notifications cover unread claim messages only (bell icon, Messages inbox and sidebar badge); everything else is e-mail only.
 - Editable phone number
 
 ## Project Scope

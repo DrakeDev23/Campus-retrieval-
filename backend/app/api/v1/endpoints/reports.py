@@ -3,7 +3,7 @@
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_admin
@@ -101,6 +101,12 @@ async def add_report_photo(
     except storage.StorageUnavailable:
         raise storage.storage_unavailable() from None
     return photos.to_response(photo)
+
+
+@router.delete("/reports/{report_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_report_photo(report_id: uuid.UUID, photo_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    reports.delete_photo(db, user, report_id, photo_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/reports/{report_id}/review", response_model=ReportAdminResponse)

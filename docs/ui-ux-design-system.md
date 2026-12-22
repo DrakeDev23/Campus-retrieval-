@@ -16,7 +16,7 @@ Students arrive anxious (lost ID, laptop, keys) and often on a 375px phone betwe
 | **Low cognitive load under stress** | One primary CTA per viewport; status language is plain English; next-step copy sits next to every badge |
 | **Mobile-first students / high-efficiency staff** | Student flows stack to a single column at 375px; admin queues use split panes / side-by-side cards from `md` up |
 | **WCAG 2.1 AA** | Text ≥ 4.5:1; large text / UI chrome ≥ 3:1; focus rings always visible; status never color-only |
-| **MVP boundary** | Design only for `student` and `administrator`. Faculty, Classroom Sweep, Proxy Pickup, automated QR redemption, and the 6-stage claim metaphor live in **§5 Phase 2 Concept**. The pickup PIN is built (§3.4 and §4.3) |
+| **MVP boundary** | Design only for `student` and `administrator`. Faculty, Classroom Sweep, Proxy Pickup and the 6-stage claim metaphor live in **§5 Phase 2 Concept**. QR handover (send, scan, review, confirm) is MVP. The pickup PIN is built (§3.4 and §4.3) |
 
 **Existing code anchors (do not invent a second visual system):**
 
@@ -396,37 +396,19 @@ Student view: no internal `note`. Admin view: staff note in sunken box.
 
 Unread badge colors: `bg-rose-600 text-white` count pill — ensure contrast; announce via `aria-live` on the thread list (already `polite`).
 
-##### Digital Pickup Reference Card (`QrPickupCard`) — approved claims only
+##### Pickup QR Card (`HandoverQrCard`) and the QR message — approved claims only
 
-Screenshot-friendly, high contrast (outdoor readability):
+Staff send the QR through the claim's Messages thread. The student opens it from the claim page or from the conversation. High contrast and a quiet zone make it scan from a phone screen outdoors.
 
-```
-┌─────────────────────────────────────────┐
-│  PICKUP REFERENCE                       │
-│  ┌──────────┐   Reference               │
-│  │   QR     │   ABC123   (mono, huge)   │
-│  │          │   Item title              │
-│  └──────────┘   Expires in 47h 12m      │
-│                 (live countdown)        │
-│  ⚠ Informational only — staff will     │
-│    match this reference at the desk.    │
-│  Desk: Campus Security Hub · hours…     │
-│  Checklist:                             │
-│   ☐ Bring your Student ID               │
-│   ☐ Show this screen / screenshot       │
-│   ☐ Know your pickup reference          │
-└─────────────────────────────────────────┘
-```
-
-| Field | Spec |
+| Element | Spec |
 |---|---|
-| QR | `QRCodeSVG` of `qr_reference`; white pad; high contrast |
-| `pickup_reference` | Mono, tracking-widest, ≥ `text-3xl` |
-| Live countdown | Derive from `expires_at`; show `Valid for Hh Mm` and switch to **Pass expired on {date}** (`status.danger`) when past |
-| Desk | Location + hours (config/copy constant for MVP) |
-| Checklist | Tells the student to give staff the 6-digit pickup PIN. The QR and reference only identify the claim and never release the item; there is no scan-to-redeem |
-| Pickup PIN | `PickupPinCard` sits above this card: generate button, PIN shown once in large mono type (hidden when printing), notice when a PIN was replaced, handed-over state on a closed claim. The PIN lives only in component state, never in a query or mutation cache |
-| Notice | Existing amber notice from API `card.notice` |
+| QR | `QRCodeSVG` of the signed `qr_token`, white tile with padding, 208 px on the claim page, 176 px in the thread bubble. The code text is never printed on screen |
+| Where | Card "Pickup QR code" on the claim page (above the legacy PIN card) and a green **Pickup QR code** bubble in the conversation (`data-testid="handover-qr-message"`) |
+| Copy | "Show this code to staff at the lost-and-found desk **together with your student ID**." plus "Valid until {date}" |
+| States | `not_sent` (waiting for staff), `active` (QR shown), `expired`, `revoked` / replaced (older bubbles say "replaced by a newer one"), `redeemed` ("the item was handed over"), `inactive`. Only `active` shows a code |
+| Administrator view | Status text and the **Send pickup QR code** / **Send a new QR code** button (re-sending asks for confirmation because it revokes the old code). Administrators never see the code |
+| Legacy PIN | `PickupPinCard` sits below the QR card and appears only while `PICKUP_PIN_ENABLED=true` |
+| Notice | The QR identifies the claim only. It never releases the item on its own |
 
 ---
 
@@ -478,11 +460,18 @@ Cards for items in `claimed`:
 - [ ] `pickup_reference` matches student’s card / screen  
 - [ ] Item description matches property in hand  
 
-Primary path: the **PIN field** (`VerifyPinForm`, password-type numeric input, button `Verify PIN and hand over`). The student reads the 6-digit PIN out after the ID check. States: incorrect PIN with attempts left (rose alert), locked with a live seconds countdown (input and button disabled, then the server state is refetched), no PIN yet or expired (hint), success (page `Notice`, item resolved, claim closed). The button is disabled while the request runs, and the field is cleared after every failed try. The browser checks the format only.
+Primary path: the **Scan pickup QR code** panel (`ScanHandover`) at the top of the Handover tab.
 
-Fallback: **Confirm handover manually** (`successButton`) → dialog → item `resolved`, claim `closed`. Use it only when the PIN cannot be used.
+1. A text field is focused on load. A USB or Bluetooth scanner types the code and presses Enter. The code can also be pasted. **Scan with camera** opens the phone or laptop camera (lazy loaded; needs HTTPS and permission; hidden with an explanation when no camera is available).
+2. A valid code opens **Review claim before handover**: item, claimant name and e-mail, student ID on file ("Not on file" when empty), claim status and the QR's expiry, with the notice "Nothing has been released yet".
+3. The administrator checks the physical ID and ticks "I checked the student's physical ID. The name (and student ID) match…". **Confirm handover** stays disabled until the box is ticked.
+4. Success shows "Handover of … confirmed". The panel returns to scanning.
 
-Copy must state QR is informational only (no scan-to-redeem).
+Refusals (expired, replaced, already used, not valid, own claim) show the server's message in a rose alert and open no review. Each card in the queue also shows the QR status and a **Send pickup QR code** button.
+
+Fallback: **Manual handover (no QR)** (`successButton`) → dialog with the physical-ID checkbox and a required reason ("Reason for manual handover"). The confirm button stays disabled until both are given. The item becomes `resolved` and the claim `closed`; the administrator, time and reason are recorded.
+
+Legacy: the **PIN field** (`VerifyPinForm`) appears on each card only while `PICKUP_PIN_ENABLED=true`.
 
 ### 4.4 Catalog & Photo Management — `/admin/items/new`, `/admin/items/:id`
 
@@ -508,7 +497,7 @@ Catalog tab table: title, status badge, pending claim count, updated, manage lin
 | **Department custody routing** | Custody location chip on admin queues | No `department` custody fields in MVP schema |
 | **Proxy Pickup** | Pass section “Authorize a representative” + dual-ID checklist on handover | No proxy metadata in MVP QR card |
 | **6-stage claim lifecycle** | Stage meter 1–6 | MVP uses enum `pending_review` / `approved` / `rejected` / `withdrawn` / `closed` |
-| **Automated QR redemption** | Scanner page that redeems a QR directly | The card is informational; handover uses the pickup PIN or manual confirmation (`product-manager-specification.md` §9) |
+| **Single-step QR redemption** | Scanner that releases the item on scan | Not built, by design: scanning only retrieves the claim, and release needs the physical-ID confirmation (`api-design.md` §20) |
 
 When Phase 2 opens, extend tokens with a `faculty` brand accent **other than** status amber, and add components `StageMeter`, `BatchReportForm`, `ProxyPassPanel` rather than overloading MVP claim detail.
 
@@ -539,7 +528,7 @@ When Phase 2 opens, extend tokens with a `faculty` brand accent **other than** s
 | Landing | `components/landingPage/Hero.jsx` |
 | Catalog + PII | `features/items/Item{Filters,ResultCard,DetailPage,PhotoGallery}.jsx` |
 | Reports | `features/reports/*` |
-| Claims + QR + chat | `features/claims/{ClaimItemPage,ClaimDetailPage,ClaimTimeline,ClaimMessagesThread,QrPickupCard}.jsx` |
+| Claims + QR + chat | `features/claims/{ClaimItemPage,ClaimDetailPage,ClaimTimeline,ClaimMessagesThread,HandoverQrCard}.jsx`, `features/admin/{ScanHandover,QrCameraScanner,HandoverQueue}.jsx`, `features/messages/{MessagesPage,ClaimChatPage}.jsx` |
 | Admin | `features/admin/{ReportReviewQueue,AdminItemClaimsPage,HandoverQueue,VerifyPinForm,ItemPhotoManager,CatalogPanel,AdminItemPage}.jsx` |
 
 ---

@@ -34,7 +34,7 @@ To build a product that genuinely serves our campus community, we design for thr
 * **Product Response:**
   * Clean, mobile-first claim tracker with clear visual milestones (Stages 1 through 6).
   * Automated PII masking for student IDs and wallet contents on public catalog cards.
-  * Digital retrieval pass with a counter PIN for fast, dignified pickup at security desks (PIN built; countdown timer and proxy delegation are still Phase 2).
+  * Digital retrieval pass: staff send a signed QR code in the claim conversation and the student shows it with their ID at the desk (built; the legacy 6-digit PIN stays during the transition; countdown timer and proxy delegation are still Phase 2).
 
 ### 2.2 Persona 2: The Busy Professor / Faculty Member ("Prof. Santos")
 
@@ -60,7 +60,7 @@ To build a product that genuinely serves our campus community, we design for thr
   * **Dispute & Handover Risk:** Unclear proof of who surrendered an item or who picked it up, creating liability for campus administration.
 * **Product Response:**
   * Side-by-side claim verification portal matching claimant proof against custody evidence.
-  * Single-scan QR pass redemption with manual ID confirmation and automated timestamped release receipts.
+  * Single-scan QR pass lookup followed by a separate, ID-verified confirmation, with the administrator and time recorded (built; printable release receipts are Phase 2).
   * Private, in-app audit messaging to request supplemental proof (e.g., serial number, wallpaper description, lock-screen photo) without disclosing personal contact numbers.
 
 ---
@@ -138,7 +138,7 @@ Based on our user research and existing architecture, the product roadmap incorp
 3. **Real-Time Private Clarification Chat:**
    * In-app secure communication channel allowing security officers to ask clarifying questions (e.g., *"What stickers are on the laptop lid?"*) without exchanging personal phone numbers or social media handles.
 4. **Resilient Digital Pickup Pass:**
-   * Encodes a cryptographically random, URL-safe token with a human-readable 6-digit locker PIN.
+   * Encodes a signed, random, URL-safe token (no personal data). Staff send it through the claim conversation. A legacy 6-digit PIN is available during the transition.
    * Offline-friendly view allowing students to screenshot or save the pass with an unambiguous countdown timer and location map.
 
 ---
@@ -279,6 +279,7 @@ This section provides actionable, technical user stories and tasks for the engin
 ---
 
 #### Task DEV-106: Digital Retrieval Pass & Proxy Delegation
+> **Status:** QR pass delivered as the QR handover (`api-design.md` section 20). The 6-digit PIN described below is implemented as a legacy option behind `PICKUP_PIN_ENABLED` and is being retired; countdown, pass ID and proxy delegation remain Phase 2.
 * **User Story:**  
   *As a verified claimant (student or professor), I want a secure digital pass with an unambiguous countdown and the option to name an authorized proxy, so that pickup is hassle-free even if I have class.*
 * **Scope & Implementation Details:**
@@ -326,6 +327,7 @@ This section provides actionable, technical user stories and tasks for the engin
 ---
 
 #### Task DEV-108: In-Person Physical Handover & Receipt Generation
+> **Status:** QR scan, claim review, mandatory physical-ID confirmation, one-time release and the manual fallback (with reason) are delivered. Camera and handheld scanners are supported. Officer notes at release and printable receipts remain Phase 2. The handover is recorded in the claim status history, the audit log and `handover_tokens`.
 * **User Story:**  
   *As a security officer at the custody window, I want to scan a claimant's QR pass, verify their physical student/faculty ID, and log the release so that our office has a legally compliant chain-of-custody audit trail.*
 * **Scope & Implementation Details:**
@@ -410,9 +412,9 @@ To prevent implementation drift between the frontend SPA (`frontend/src/`) and t
 | **DEV-103** | `src/pages/BrowseFoundItemsPage.jsx`, `src/services/foundItemsService.js` | `GET /api/v1/items/search`, `GET /api/v1/items` | `items` table (`item_status = 'active'` enforced for non-admins; indexed by `location_building`, `location_room`, `category`). |
 | **DEV-104** | `src/components/common/ItemCard.jsx`, `src/pages/AdminClaimReviewPage.jsx` | `GET /api/v1/items/{item_id}/photos` (15-min signed URLs) | `item_photos` (magic-byte image validation on upload; public cards mask institutional ID numbers; admins view unmasked evidence). |
 | **DEV-105** | `src/pages/AdminClaimReviewPage.jsx`, `src/services/adminService.js` | `GET /api/v1/items/{item_id}/claims` (**Admin strictly**), `PATCH /api/v1/claims/{claim_id}/review` | `claims`, `claim_status_history` (pessimistic lock `SELECT ... FOR UPDATE`; `ClaimStatusHistoryPublicResponse` redacts internal staff notes). |
-| **DEV-106** | `src/pages/RetrievalPassPage.jsx`, `src/services/claimsService.js` | `GET /api/v1/claims/{claim_id}/qr`, `GET /api/v1/claims/{claim_id}` | `claims` (`pass_code` hashed server-side, `pass_expires_at` single source of truth, `authorized_proxy` metadata). |
+| **DEV-106** | `src/features/claims/HandoverQrCard.jsx`, `ClaimMessagesThread.jsx`, `src/services/claimsService.js` | `GET /api/v1/claims/{claim_id}/handover`, `POST /api/v1/claims/{claim_id}/handover/send` | `handover_tokens` (random handle, 72-hour `expires_at`, `revoked_at`, `redeemed_at`; one open token per claim), `claim_messages.kind = 'handover_qr'`. Proxy delegation: Phase 2. |
 | **DEV-107** | `src/components/dashboard/ClaimMessagesThread.jsx`, `src/services/messagesService.js` | `GET /api/v1/claims/{claim_id}/messages`, `POST /api/v1/claims/{claim_id}/messages` | `claim_messages` (strict participant + admin authorization; BOLA/IDOR checks on every request). |
-| **DEV-108** | `src/pages/AdminVerifyPassPage.jsx`, `src/services/adminService.js` | `PATCH /api/v1/items/{item_id}/status`, `GET /api/v1/claims/{claim_id}/qr` | `items` (`resolved`), `claims` (`pass_used_at` timestamp, immutable `retrieval_receipt`). |
+| **DEV-108** | `src/features/admin/ScanHandover.jsx`, `HandoverQueue.jsx`, `src/services/adminService.js` | `POST /api/v1/handover/scan`, `POST /api/v1/claims/{claim_id}/handover/confirm`, `PATCH /api/v1/items/{item_id}/status` | `handover_tokens` (`redeemed_by_user_id`, `id_verified_at`), `claims` (`closed`), `items` (`resolved`), `claim_status_history` (administrator, time, manual reason). |
 
 ---
 
@@ -420,11 +422,15 @@ To prevent implementation drift between the frontend SPA (`frontend/src/`) and t
 
 Developers and AI agents should note an important distinction between the current frontend prototype and the remediated backend architecture (`docs/documentation-review.md`, `AUD-CRIT-005`):
 
-1. **Current Frontend:** `AdminVerifyPassPage.jsx` and `RetrievalPassPage.jsx` were not built. PIN entry is part of `HandoverQueue.jsx` (`VerifyPinForm.jsx`), and the student sees the PIN in `PickupPinCard.jsx` on the claim page. There is no QR scan page.
-2. **Authoritative Backend MVP Rule:** In `api-design.md`, automated QR redemption (`POST /api/v1/claims/redeem`) is **deferred from the initial MVP**. In MVP production:
-   * `GET /api/v1/claims/{claim_id}/qr` generates an **informational pickup reference card** for the student/faculty member.
-   * Physical handover confirmation is executed by the security officer in the Admin Portal, which updates the item status via `PATCH /api/v1/items/{item_id}/status` (`resolved`) and records the release receipt.
-3. **PIN handover verification** is implemented as a claim-scoped counter PIN, with no QR scan, pass ID, proxy or receipt. The claimant generates a 6-digit PIN on the claim page, and an administrator enters it in the Handover tab. Validation, hashing and the 5-attempt / 30-second lockout run on the backend only (`api-design.md` section 19, `security-design.md` section 12.6). Manual confirmation with `PATCH /api/v1/items/{item_id}/status` set to `resolved` remains as a fallback.
+1. **Current Frontend:** `AdminVerifyPassPage.jsx` and `RetrievalPassPage.jsx` were not built as separate pages. The QR pass is `HandoverQrCard.jsx` (claim page) and a QR message in the claim conversation (`ClaimMessagesThread.jsx`). Staff scan in the Handover tab (`ScanHandover.jsx`, with `QrCameraScanner.jsx`) and send the code from the claim page, the claim conversation or the Handover tab. The legacy PIN screens (`PickupPinCard.jsx`, `VerifyPinForm.jsx`) show only while `PICKUP_PIN_ENABLED=true`.
+2. **Authoritative Backend Rule (reverses AUD-CRIT-005's deferral):** QR redemption is implemented as a two-step flow instead of a single `POST /api/v1/claims/redeem`:
+   * `POST /api/v1/claims/{claim_id}/handover/send` creates a signed, 72-hour QR and posts it in the claim thread (the previous code is revoked).
+   * `POST /api/v1/handover/scan` retrieves the claim and the claimant for review and never releases the item.
+   * `POST /api/v1/claims/{claim_id}/handover/confirm` releases it once, and only with `id_verified = true` (the officer checked the physical ID).
+   * `GET /api/v1/claims/{claim_id}/qr` remains a legacy informational card.
+3. **Manual fallback:** `PATCH /api/v1/items/{item_id}/status` to `resolved` still works when the QR cannot be scanned, but now requires `id_verified = true` and a reason, and ends in the same one-time state as the QR path.
+4. **PIN handover verification** (claim-scoped counter PIN, hashed, 5 attempts / 30 s lockout) is legacy. It is kept behind `PICKUP_PIN_ENABLED` for rollback and is removed by a later, separately approved migration. See `api-design.md` section 19.
+
 
 ---
 
@@ -461,9 +467,9 @@ The frontend file names used in §5 and §8 (`AuthContext.jsx`, `ReportFoundModa
 | DEV-103 location filters | **MVP, delivered with one scope decision** | Building filter (substring on location), "Found" date presets (today, 3 days, week) mapped to `found_from`/`found_to`, keyword search that also matches room numbers, filter state in the URL, one-click clear, empty state with a "Report a missing item" link | Separate floor/room pickers and `location_building`/`location_room` columns. They need a schema change and a controlled location list that the approved database design does not contain |
 | DEV-104 privacy shield | **MVP, delivered** | No photos and masked 9-10 digit numbers for sensitive items everywhere students see them (catalog, claims, QR card, e-mail, search filters); e-mail addresses and phone numbers masked in all student-facing item text; admins see everything. Details: `security-design.md` §20.1 | Blur overlays on photos (students get no photo at all, which is stricter), OCR of photo contents |
 | DEV-105 concurrency-safe approval | **MVP, delivered** | Item row lock, atomic auto-rejection of competing claims, 409 for the loser, bounded lock wait with a "refresh" 409, confirmation dialog stating how many competing claims will be rejected (`AdminItemClaimsPage.jsx`), e-mail to all affected claimants | In-app notification inbox (§6.9 of the API design) |
-| DEV-106 retrieval pass and proxy | **Pickup PIN delivered; rest Phase 2** | Informational pickup card with signed reference (`GET /claims/{id}/qr`); claimant-generated 6-digit pickup PIN, shown once, with replacement and a handed-over state | Pass ID, QR pass page, countdown, proxy delegation, receipts |
+| DEV-106 retrieval pass and proxy | **QR pass delivered; rest Phase 2** | Signed 72-hour QR sent by staff in the claim conversation, shown only to the claimant, revoked when re-sent; informational card kept; legacy PIN behind `PICKUP_PIN_ENABLED` | Pass ID, countdown, proxy delegation, receipts |
 | DEV-107 messaging | **MVP core delivered; extras deferred by decision** | Private claimant-admin thread, 10-second polling, strict participant checks, closed thread after withdrawal or handover, e-mail to the claimant when staff write (no message body in the mail) | File attachments, read receipts, unread-message badges, system-event messages in the thread. None is in the approved API or database design (`claim_messages` has only `content`); each needs new columns or tables and endpoints. Status changes are visible in the claim timeline (`ClaimTimeline.jsx`) |
-| DEV-108 officer verification | **PIN verification delivered; rest Phase 2** | Administrator enters the PIN (`POST /claims/{id}/pickup-pin/verify`): hashed, 5 attempts then 30 s lockout, single use, every attempt logged (duplicate attempts included); manual `PATCH /items/{id}/status` to `resolved` remains as a fallback | QR scan, officer notes at release, printable receipts |
+| DEV-108 officer verification | **QR verification delivered; rest Phase 2** | Scan (handheld or camera) retrieves item and claimant without releasing; administrator confirms the physical ID; one-time release in one transaction; manual fallback with ID check and reason; every send, scan, refusal and confirmation audited | Officer notes at release, printable receipts |
 
 The deferrals marked "by decision" were made because the approved API and database designs, which `documentation-review.md` records as the contract, do not contain them. If the project owner wants them in the MVP, they need a design change first, then a migration.
 

@@ -123,7 +123,9 @@ SOURCE_DATABASE_URL=... RESTORE_DATABASE_URL=.../campus_restore_scratch ops/back
 3. Rehearse the restore once on a scratch database with `ops/backup-restore-check.sh` (it dumps the source, restores into a disposable database whose name contains `scratch`, `restore` or `test`, and compares the Alembic revision and every table's row count). It only reads the source and refuses to run against the same database.
 4. Record the current revision (`alembic current`) so the rollback target is known.
 
-**Rollback.** The release migrations 0004 and 0005 are additive (new tables, one unique index, one foreign key). The previous API image keeps working against the new schema, so the normal rollback is **redeploy the previous image tag**. Restore from the backup only if data was damaged. Do not run `alembic downgrade` in production: it drops the PIN tables and their records. Photos in Supabase Storage are not part of the database backup. Enable the Supabase project's own backup features if the plan has them, and note that deleting a photo row does not delete a backup of the database that referenced it.
+**Rollback.** The release migrations 0004, 0005, 0006 and 0007 are additive (new tables, new columns with defaults, indexes, one foreign key). Migration 0007 adds `handover_tokens` and `claim_messages.kind` (default `text`), so the previous image still reads and writes messages normally. The previous API image keeps working against the new schema, so the normal rollback is **redeploy the previous image tag**. Restore from the backup only if data was damaged. Do not run `alembic downgrade` in production: it drops the PIN and QR handover tables and their records.
+
+**Rolling back the QR handover only.** The QR workflow needs no rollback of the schema. If it misbehaves, set `PICKUP_PIN_ENABLED=true` (the default) so students and staff keep the PIN path, and use the manual handover fallback (ID check and reason). Do not run migration 0008 (removal of the PIN tables) until the QR flow has run in production without incident for a full pickup cycle and you have approved it separately. Photos in Supabase Storage are not part of the database backup. Enable the Supabase project's own backup features if the plan has them, and note that deleting a photo row does not delete a backup of the database that referenced it.
 
 ## 7. Staging deployment (prepared, not yet executed)
 
@@ -133,7 +135,7 @@ SOURCE_DATABASE_URL=... RESTORE_DATABASE_URL=.../campus_restore_scratch ops/back
    ```
 2. Create the staging database, Supabase project and bucket (section 3), Clerk test instance and Resend domain. Fill `backend/.env.production` with **staging** values and `ENVIRONMENT=staging`.
 3. `python -m app.preflight` runs automatically at container start and refuses an unsafe configuration.
-4. Migrate: `docker compose -f docker-compose.prod.yml --profile ops run --rm migrate` (direct database URL). Check `alembic current` shows `0005 (head)`.
+4. Migrate: `docker compose -f docker-compose.prod.yml --profile ops run --rm migrate` (direct database URL). Check `alembic current` shows `0007 (head)`.
 5. Start the API and web: `docker compose -f docker-compose.prod.yml up -d api web`. Wait for `/api/v1/health/ready`.
 6. Create the first administrator: `docker compose -f docker-compose.prod.yml run --rm api python -m app.cli create-admin --email <email> [--no-invite-email]`.
 7. Run `check-storage` (section 3), then the smoke checklist (section 9).
@@ -156,8 +158,9 @@ Tick each item and record who ran it and when.
 - [ ] Browse and search found items. An ID or wallet item shows masked text and no photo
 - [ ] Report a found item with a photo: the upload succeeds and the photo appears on the report. A non-image and an oversized file are refused
 - [ ] Submit a claim, see it pending, withdraw it, submit again
-- [ ] After approval, the claim page shows the approval banner and the Pickup PIN section
-- [ ] "Show my pickup PIN" shows 6 digits once. After reload it is not shown, and the page says a PIN was generated earlier
+- [ ] After approval, the claim page shows the approval banner and "Pickup QR code" ("Staff have not sent a pickup QR code yet")
+- [ ] After staff send the QR, the student gets an e-mail without the code, and the QR appears in the claim conversation and on the claim page with a valid-until date 72 hours ahead
+- [ ] Legacy, only while `PICKUP_PIN_ENABLED=true`: the Pickup PIN section appears under the QR. "Show my pickup PIN" shows 6 digits once. After reload it is not shown, and the page says a PIN was generated earlier
 - [ ] "I lost my PIN": confirm, the new PIN appears, the old one is rejected at the desk
 - [ ] After handover the claim page shows "Item handed over on ..." and a handover e-mail arrives (sender domain correct, no PIN or message text in it)
 - [ ] Messages with staff work; the thread closes after handover
@@ -167,8 +170,10 @@ Tick each item and record who ran it and when.
 - [ ] `/admin/login` works; a student account cannot enter the admin area
 - [ ] Review a found report, approve it: the item appears in the catalog with its photo
 - [ ] Two competing claims: approving one rejects the other; both students get e-mail
-- [ ] Handover tab: a wrong PIN shows attempts left; five wrong PINs lock with a visible countdown; the field unlocks after 30 seconds; the correct PIN completes the handover
-- [ ] Reusing the PIN is refused. "Confirm handover manually" still works. Releasing an uncollected item returns it to the catalog
+- [ ] Handover tab, QR: send a QR; scan it (handheld scanner, and the camera over HTTPS); the review shows item, claimant and student ID and nothing is released; "Confirm handover" stays disabled until the physical-ID box is ticked; the same code is refused afterwards; a re-sent code revokes the previous one
+- [ ] A forged or edited code, and an expired code (set `HANDOVER_TOKEN_TTL_HOURS=1` on staging or wait), are refused
+- [ ] Legacy PIN, only while `PICKUP_PIN_ENABLED=true`: a wrong PIN shows attempts left; five wrong PINs lock with a visible countdown; the field unlocks after 30 seconds; the correct PIN completes the handover
+- [ ] Reusing the PIN is refused. "Manual handover (no QR)" works only with the ID box and a reason, and revokes any open QR. Releasing an uncollected item returns it to the catalog
 - [ ] Add a second administrator by invitation; deactivating the only other administrator is refused; you cannot deactivate yourself
 - [ ] A promoted student with an open claim cannot approve, reject, message or hand over claims on that item
 - [ ] Deactivating a student withdraws their pending claims
@@ -179,7 +184,8 @@ Tick each item and record who ran it and when.
 - [ ] `/api/v1/health/ready` is healthy; `/api/v1/docs` returns 404
 - [ ] The API refuses to start with `PICKUP_PIN_SECRET` or `SUPABASE_SERVICE_ROLE_KEY` unset
 - [ ] Response headers: `Cache-Control: no-store` on API responses, no CSP violations in the console, HSTS present at the platform
-- [ ] No token, PIN or key in browser console, local storage or network logs beyond the single PIN issue response
+- [ ] No QR token, PIN or key in browser console, local storage, URLs, message lists, notifications, e-mails or logs. The QR token appears only in the claimant's `GET /claims/{id}/handover` response, and the PIN only in the single PIN issue response
+- [ ] The browser loads the QR decoder from this site (no CDN request). If you replace the default Content-Security-Policy, keep `'wasm-unsafe-eval'` in `script-src` (the camera decoder is WebAssembly)
 - [ ] Audit lines present for promote, deactivate, review, handover and refused own-claim or conflicted-item attempts, IDs only
 - [ ] Backup restore drill done and recorded; migration rehearsed on a copy of staging data
 - [ ] With the Supabase project paused or the key wrong, uploads answer 503 and the catalog still loads without photos (staging only, then restore)
@@ -289,8 +295,18 @@ Run the whole rehearsal on **staging** before the release, and the same steps ag
    export DATABASE_URL="<direct URL of the rehearsal branch>"
    cd backend && alembic current && alembic upgrade head && alembic current && alembic check
    ```
-   Expect `0005 (head)` and "No new upgrade operations detected". Then point a staging API at that branch and run the smoke checklist (section 9). Do not run `alembic downgrade` on staging branches you want to keep: it drops the PIN tables.
+   Expect `0007 (head)` and "No new upgrade operations detected". Then point a staging API at that branch and run the smoke checklist (section 9). Do not run `alembic downgrade` on staging branches you want to keep: it drops the PIN tables.
 8. **Clean up.** Delete the rehearsal branches and the scratch database (`DROP DATABASE campus_restore_scratch`), and remove local dump files you no longer need.
 9. **Record evidence:** date, person, Neon branch name, dump size, restore duration, revision before and after, result of the script. Attach it to the release sign-off. The release does not proceed without it.
 
 The rollback path for the release itself is in section 6: redeploy the previous image tag, and restore from `pre-v1.0.0-rc.1` only if data was damaged.
+
+---
+
+## 11. QR handover transition and PIN retirement
+
+1. **Deploy** the release with `PICKUP_PIN_ENABLED=true` (default). Migration 0007 is additive and runs with the other migrations. Set `QR_SIGNING_SECRET` (already required) and, if needed, `HANDOVER_TOKEN_TTL_HOURS` (default 72).
+2. **Verify** the QR flow on staging with the smoke checklist, then in production for real pickups. Staff send the QR; the PIN screens stay visible as a fallback.
+3. **Retire the PIN** when the QR flow is verified: set `PICKUP_PIN_ENABLED=false` and restart the API. The PIN endpoints answer 404 and the PIN screens disappear. Nothing is deleted. Setting it back to `true` restores the PIN path.
+4. **Approved claims at the switch-over** have no QR yet. An administrator sends one (claim page, conversation or Handover tab), or uses the manual fallback.
+5. **Remove the PIN code and tables (not part of this release).** Migration 0008 would drop `pickup_pins`, `pickup_pin_attempts`, `uq_claims_id_item` and the composite foreign key. It is destructive and needs its own approval, a database backup and a check of the row counts first. It is not in the repository yet.

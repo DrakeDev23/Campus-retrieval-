@@ -14,11 +14,21 @@ Supabase Storage REST API used (all under {SUPABASE_URL}/storage/v1):
     POST   /object/sign/{bucket}/{key}     one signed URL, body {"expiresIn": seconds}
     POST   /object/sign/{bucket}           several, body {"expiresIn": seconds, "paths": [key, ...]}
     GET    /bucket/{bucket}                bucket settings (used by `python -m app.maintenance check-storage`)
+
+Local mode (STORAGE_BACKEND=local, development only; staging and production refuse to start with it):
+objects are files under LOCAL_STORAGE_DIR, written once and never overwritten. Browsers get a link to
+GET /api/v1/local-storage/{key}?exp=...&sig=... signed with HMAC-SHA256 (QR_SIGNING_SECRET, own domain prefix)
+and valid PRESIGNED_URL_TTL_SECONDS, so the files are as private as the Supabase bucket: no link, no photo.
 """
 
+import base64
+import hashlib
+import hmac
 import io
 import logging
 import re
+import time
+from pathlib import Path
 import threading
 import uuid
 from dataclasses import dataclass
@@ -50,6 +60,10 @@ class StorageUnavailable(Exception):
     pass
 
 
+class StorageNotConfigured(StorageUnavailable):
+    """No photo storage is set up on this server (neither Supabase nor local mode)."""
+
+
 @dataclass(frozen=True)
 class ValidatedImage:
     data: bytes
@@ -61,6 +75,72 @@ class ValidatedImage:
     def size(self) -> int:
         return len(self.data)
 
+
+def is_local() -> bool:
+    return settings.STORAGE_BACKEND.strip().lower() == "local"
+
+
+def is_configured() -> bool:
+    """Whether photos can be stored at all. False means uploads are refused with a clear message."""
+    return is_local() or settings.SUPABASE_URL.startswith(("https://", "http://"))
+
+
+# ---- local mode ---------------------------------------------------------------------------------------------
+
+_LOCAL_KEY = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.(jpg|png|webp)$")
+LOCAL_MIME = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+
+
+def _local_root() -> Path:
+    return Path(settings.LOCAL_STORAGE_DIR).resolve()
+
+
+def local_path(key: str) -> Path | None:
+    """The file for `key`, or None when the key is malformed or would leave the storage directory."""
+    if not _LOCAL_KEY.match(key or ""):
+        return None
+    root = _local_root()
+    path = (root / key).resolve()
+    return path if path.is_relative_to(root) else None
+
+
+def _local_mac(key: str, exp: int) -> str:
+    digest = hmac.new(settings.QR_SIGNING_SECRET.encode(), f"local-storage:{key}:{exp}".encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def local_signed_url(key: str) -> str:
+    exp = int(time.time()) + settings.PRESIGNED_URL_TTL_SECONDS
+    return f"{settings.API_V1_STR}/local-storage/{quote(key, safe='/')}?exp={exp}&sig={_local_mac(key, exp)}"
+
+
+def local_signature_ok(key: str, exp: int, sig: str) -> bool:
+    return exp >= int(time.time()) and hmac.compare_digest(sig.encode(), _local_mac(key, exp).encode())
+
+
+def _local_put(key: str, image: "ValidatedImage") -> None:
+    path = local_path(key)
+    if path is None:
+        raise _fail("upload", key, exc=ValueError("invalid key"), local=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "xb") as handle:  # "x": never overwrite an existing object, like x-upsert: false
+            handle.write(image.data)
+    except OSError as exc:
+        raise _fail("upload", key, exc=exc, local=True) from exc
+
+
+def _local_delete(key: str) -> None:
+    path = local_path(key)
+    if path is None:
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise _fail("delete", key, exc=exc, local=True) from exc
+
+
+# ---- Supabase -----------------------------------------------------------------------------------------------
 
 def storage_base_url() -> str:
     return f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1"
@@ -107,10 +187,10 @@ def _sign_path(key: str) -> str:
     return f"/object/sign/{_bucket()}/{quote(key, safe='/')}"
 
 
-def _fail(action: str, key: str, response: httpx.Response | None = None, exc: Exception | None = None) -> StorageUnavailable:
+def _fail(action: str, key: str, response: httpx.Response | None = None, exc: Exception | None = None, *, local: bool = False) -> StorageUnavailable:
     """Log what failed without the response body (it can echo paths) or any credential."""
     reason = f"HTTP {response.status_code}" if response is not None else type(exc).__name__
-    logger.error("Supabase Storage %s failed for %s: %s", action, key, reason)
+    logger.error("%s storage %s failed for %s: %s", "Local" if local else "Supabase", action, key, reason)
     return StorageUnavailable(f"{action} failed: {reason}")
 
 
@@ -186,13 +266,29 @@ def build_object_key(prefix: str, parent_id: uuid.UUID, extension: str) -> str:
     return f"{prefix}/{parent_id}/{uuid.uuid4()}.{extension}"
 
 
+# Browsers and the Supabase CDN may keep a photo this long. Kept below the shortest signed-URL lifetime that matters
+# in practice (PRESIGNED_URL_TTL_SECONDS, 900 by default) so a deleted photo stops being served within minutes, and
+# "private" so shared caches between the CDN and the browser do not store it.
+UPLOAD_CACHE_CONTROL = "private, max-age=300"
+
+
 def put_object(key: str, image: ValidatedImage) -> None:
-    """Upload to the private bucket. Never overwrites: an existing key is a failure (x-upsert false)."""
+    """Upload to the configured storage. Never overwrites an existing object."""
+    if is_local():
+        return _local_put(key, image)
+    if not is_configured():
+        raise StorageNotConfigured("photo storage is not configured")
+    supabase_put_object(key, image)
+
+
+def supabase_put_object(key: str, image: ValidatedImage) -> None:
+    """Upload to the private Supabase bucket, whatever STORAGE_BACKEND says (used directly by check-storage).
+    Never overwrites: an existing key is a failure (x-upsert false)."""
     try:
         response = get_client().post(
             _object_path(key),
             content=image.data,
-            headers={"Content-Type": image.mime_type, "Cache-Control": "max-age=3600", "x-upsert": "false"},
+            headers={"Content-Type": image.mime_type, "Cache-Control": UPLOAD_CACHE_CONTROL, "x-upsert": "false"},
         )
     except httpx.HTTPError as exc:
         raise _fail("upload", key, exc=exc) from exc
@@ -202,6 +298,15 @@ def put_object(key: str, image: ValidatedImage) -> None:
 
 def delete_object_strict(key: str) -> None:
     """Delete one object. Deleting a key that is already gone is fine; any other failure raises StorageUnavailable."""
+    if is_local():
+        return _local_delete(key)
+    if not is_configured():
+        raise StorageNotConfigured("photo storage is not configured")
+    supabase_delete_object_strict(key)
+
+
+def supabase_delete_object_strict(key: str) -> None:
+    """Delete one object from the Supabase bucket, whatever STORAGE_BACKEND says (used directly by check-storage)."""
     try:
         response = get_client().request("DELETE", f"/object/{_bucket()}", json={"prefixes": [key]})
     except httpx.HTTPError as exc:
@@ -229,6 +334,10 @@ def presigned_get_urls(keys: list[str]) -> dict[str, str]:
     unique = list(dict.fromkeys(keys))
     if not unique:
         return {}
+    if is_local():
+        return {key: local_signed_url(key) for key in unique}
+    if not is_configured():
+        raise StorageNotConfigured("photo storage is not configured")
     try:
         response = get_client().post(f"/object/sign/{_bucket()}", json={"expiresIn": settings.PRESIGNED_URL_TTL_SECONDS, "paths": unique})
         if response.status_code != 200:
@@ -242,6 +351,15 @@ def presigned_get_urls(keys: list[str]) -> dict[str, str]:
 
 
 def presigned_get_url(key: str) -> str:
+    if is_local():
+        return local_signed_url(key)
+    if not is_configured():
+        raise StorageNotConfigured("photo storage is not configured")
+    return supabase_presigned_get_url(key)
+
+
+def supabase_presigned_get_url(key: str) -> str:
+    """Signed GET URL from Supabase, whatever STORAGE_BACKEND says (used directly by check-storage)."""
     try:
         response = get_client().post(_sign_path(key), json={"expiresIn": settings.PRESIGNED_URL_TTL_SECONDS})
         if response.status_code != 200:
@@ -253,5 +371,15 @@ def presigned_get_url(key: str) -> str:
         raise _fail("sign", key, exc=exc) from exc
 
 
+NOT_CONFIGURED_MESSAGE = (
+    "Photo storage is not set up on this server, so photos cannot be uploaded right now. "
+    "Submit without a photo, or ask an administrator to set up photo storage."
+)
+UNAVAILABLE_MESSAGE = "Photo storage is not responding right now. Try again in a few minutes, or submit without a photo."
+
+
 def storage_unavailable() -> HTTPException:
-    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Photo storage is unavailable. Try again shortly.")
+    """503 with a message the person at the keyboard can act on."""
+    if not is_configured():
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NOT_CONFIGURED_MESSAGE)
+    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, UNAVAILABLE_MESSAGE)

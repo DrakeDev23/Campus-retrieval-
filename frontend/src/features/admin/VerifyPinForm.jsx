@@ -36,7 +36,7 @@ export default function VerifyPinForm({ claimId, onVerified }) {
     mutationFn: () => verifyPickupPin(claimId, pin),
     onSuccess: () => {
       setPin('');
-      invalidateKeys(queryClient, queryKeys.items.all, queryKeys.claims.all, queryKeys.users.all, queryKeys.qr.all, queryKeys.pin.all);
+      invalidateKeys(queryClient, queryKeys.items.all, queryKeys.claims.all, queryKeys.users.all, queryKeys.handover.all, queryKeys.pin.all);
       onVerified();
     },
     onError: (error) => {

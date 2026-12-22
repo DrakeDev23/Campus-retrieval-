@@ -411,7 +411,7 @@ def test_handover_notifies_claimant_and_closes_thread(client, h, emails):
     item = create_item(client, h["admin"])
     claim = submit_claim(client, h["alice"], item["id"]).json()
     _approve(client, h, claim["id"])
-    client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved"}, headers=h["admin"])
+    client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved", "id_verified": True, "note": "QR code unavailable"}, headers=h["admin"])
     assert emails[-1].subject == "Item handover recorded" and emails[-1].to == "alice@campus.edu"
     r = client.post(f"{API}/claims/{claim['id']}/messages", json={"content": "thanks"}, headers=h["alice"])
     assert r.status_code == 409
@@ -527,8 +527,7 @@ def test_preflight_warns_when_running_more_than_one_worker():
 def test_deferred_features_are_not_exposed(client, h):
     paths = client.get("/api/v1/openapi.json").json()["paths"] if client.get("/api/v1/openapi.json").status_code == 200 else {}
     for path in paths:
-        assert "redeem" not in path and "notification" not in path and "proxy" not in path and "department" not in path
+        assert "redeem" not in path and "proxy" not in path and "department" not in path
     assert client.post(f"{API}/claims/redeem", json={}, headers=h["admin"]).status_code in (404, 405, 422)
     assert client.patch(f"{API}/users/me", json={"phone": "5551234567"}, headers=h["alice"]).status_code == 422
     assert client.patch(f"{API}/users/me", json={"role": "administrator"}, headers=h["alice"]).status_code == 422
-    assert client.get(f"{API}/notifications", headers=h["alice"]).status_code == 404

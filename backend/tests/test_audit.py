@@ -39,7 +39,7 @@ def test_item_creation_status_change_and_claim_decision_are_audited(client, h, a
     item = create_item(client, h["admin"])
     claim = submit_claim(client, h["alice"], item["id"]).json()
     client.patch(f"{API}/claims/{claim['id']}/review", json={"decision": "approved", "review_note": "SECRET-NOTE"}, headers=h["admin"])
-    client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved"}, headers=h["admin"])
+    client.patch(f"{API}/items/{item['id']}/status", json={"item_status": "resolved", "id_verified": True, "note": "QR code unavailable"}, headers=h["admin"])
     client.patch(f"{API}/items/{item['id']}", json={"description": "Updated text"}, headers=h["admin"])
 
     joined = "\n".join(audit_lines)

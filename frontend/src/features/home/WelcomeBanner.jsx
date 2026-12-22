@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { REPORT_TYPE } from '../../constants/enums';
-import { reportNewPath } from '../../routes/paths';
+import { ROUTES, reportNewPath } from '../../routes/paths';
 import { displayName } from './displayName';
 import { PackagePlus, PlusCircle } from './icons';
 import { primaryButton, secondaryButton } from '../../components/ui/styles';
@@ -22,7 +22,7 @@ export default function WelcomeBanner() {
       </div>
 
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-        <Link to={reportNewPath(REPORT_TYPE.MISSING)} className={primaryButton}>
+        <Link to={ROUTES.lostItemNew} className={primaryButton}>
           <PlusCircle className="w-4 h-4" />
           Report Lost
         </Link>

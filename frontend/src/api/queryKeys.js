@@ -23,6 +23,13 @@ export const queryKeys = {
     list: (params) => ['reports', 'list', params],
     detail: (reportId) => ['reports', 'detail', reportId],
   },
+  lostItems: {
+    all: ['lost-items'],
+    list: (params) => ['lost-items', 'list', params],
+    mine: (params) => ['lost-items', 'mine', params],
+    detail: (id) => ['lost-items', 'detail', id],
+    messages: (id) => ['lost-items', 'messages', id],
+  },
   claims: {
     all: ['claims'],
     detail: (claimId) => ['claims', 'detail', claimId],
@@ -33,12 +40,18 @@ export const queryKeys = {
     all: ['messages'],
     thread: (claimId) => ['messages', claimId],
   },
+  notifications: ['notifications'],
+  conversations: {
+    all: ['conversations'],
+    list: (params) => ['conversations', 'list', params],
+  },
+  features: ['features'],
+  handover: {
+    all: ['handover'],
+    claim: (claimId) => ['handover', claimId],
+  },
   pin: {
     all: ['pin'],
     claim: (claimId) => ['pin', claimId],
-  },
-  qr: {
-    all: ['qr'],
-    claim: (claimId) => ['qr', claimId],
   },
 };

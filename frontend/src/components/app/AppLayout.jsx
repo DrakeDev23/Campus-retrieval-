@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { ROUTES } from '../../routes/paths';
 import BrandLink from './BrandLink';
+import NotificationBell from './NotificationBell';
 import Sidebar from './Sidebar';
 import { Menu } from './icons';
 
@@ -118,8 +119,15 @@ export default function AppLayout() {
               <Menu className="w-5 h-5" />
             </button>
             <BrandLink to={ROUTES.appHome} />
+            <div className="ml-auto">
+              <NotificationBell />
+            </div>
           </div>
         </header>
+
+        <div className="hidden lg:flex justify-end px-8 pt-4">
+          <NotificationBell />
+        </div>
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <Outlet />
