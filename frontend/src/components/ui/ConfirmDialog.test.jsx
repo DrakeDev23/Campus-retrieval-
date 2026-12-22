@@ -39,4 +39,22 @@ describe('ConfirmDialog', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Yes' }));
     expect(onConfirm).toHaveBeenCalled();
   });
+
+  it('keeps Tab inside the dialog and stops the page behind from scrolling', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <>
+        <button type="button">Behind</button>
+        <ConfirmDialog open title="T" confirmLabel="Yes" onConfirm={() => {}} onCancel={() => {}} />
+      </>,
+    );
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(screen.getByRole('button', { name: 'Yes' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Yes' })).toHaveFocus();
+    unmount();
+    expect(document.body.style.overflow).toBe('');
+  });
 });

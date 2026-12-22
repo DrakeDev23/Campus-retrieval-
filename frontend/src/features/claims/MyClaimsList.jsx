@@ -65,7 +65,7 @@ export default function MyClaimsList() {
 function SummaryNote({ pendingCount }) {
   if (pendingCount > 0) {
     return (
-      <p className="status-summary" role="status">
+      <p className="status-summary flex-wrap" role="status">
         {ClockIcon}
         <span>
           {pendingCount} claim{pendingCount === 1 ? '' : 's'} pending review
@@ -92,7 +92,7 @@ function UnreadBadge({ count }) {
 
 function Body({ query }) {
   const { unreadByClaim } = useNotifications();
-  if (query.isPending) return <LoadingState label="Loading your claims..." />;
+  if (query.isPending) return <LoadingState label="Loading your claims..." variant="rows" />;
   if (query.isError) return <ErrorState error={query.error} onRetry={query.refetch} />;
 
   const claims = query.data.items;

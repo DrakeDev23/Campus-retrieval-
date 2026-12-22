@@ -2,10 +2,11 @@ import re
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, Uuid, false
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, Uuid, event, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.masking import public_search_text
 from app.models.enums import ItemStatus, sql_in
 from app.models.user import _utcnow
 
@@ -29,6 +30,7 @@ class Item(Base):
         CheckConstraint(f"item_status IN {sql_in(ItemStatus)}", name="chk_item_status"),
         Index("ix_items_category_status_created", "category", "item_status", "created_at"),
         Index("ix_items_status_created", "item_status", "created_at"),
+        Index("ix_items_status_updated", "item_status", "updated_at"),  # the default catalog order
         Index("ix_items_location", "location_found_or_lost"),
     )
 
@@ -52,3 +54,14 @@ class Item(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_sensitive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     """Derived from `category` by is_sensitive_category() whenever the category is set."""
+    search_text: Mapped[str | None] = mapped_column(Text)
+    """Masked, lower-cased text that students' keywords match. Kept up to date by `_set_search_text`."""
+
+
+@event.listens_for(Item, "before_insert")
+@event.listens_for(Item, "before_update")
+def _set_search_text(_mapper, _connection, item: Item) -> None:
+    item.search_text = public_search_text(
+        item.title, item.description, item.location_found_or_lost,
+        sensitive=bool(item.is_sensitive) or is_sensitive_category(item.category),
+    )

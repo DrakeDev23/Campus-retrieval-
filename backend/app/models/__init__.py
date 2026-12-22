@@ -10,6 +10,7 @@ from app.models.item_report import ItemReport
 from app.models.lost_item import LostItem
 from app.models.lost_item_message import LostItemMessage
 from app.models.pickup_pin import PickupPin, PickupPinAttempt
+from app.models.rate_limit_counter import RateLimitCounter
 from app.models.user import User
 
-__all__ = ["AdminInvitation", "Claim", "ClaimMessage", "ClaimStatusHistory", "ClaimThreadRead", "HandoverToken", "Item", "ItemPhoto", "ItemReport", "LostItem", "LostItemMessage", "PickupPin", "PickupPinAttempt", "User"]
+__all__ = ["AdminInvitation", "Claim", "ClaimMessage", "ClaimStatusHistory", "ClaimThreadRead", "HandoverToken", "Item", "ItemPhoto", "ItemReport", "LostItem", "LostItemMessage", "PickupPin", "PickupPinAttempt", "RateLimitCounter", "User"]

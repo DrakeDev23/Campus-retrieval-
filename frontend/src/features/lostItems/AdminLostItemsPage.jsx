@@ -66,7 +66,7 @@ export default function AdminLostItemsPage() {
       />
 
       {query.isPending ? (
-        <LoadingState label="Loading lost items..." />
+        <LoadingState label="Loading lost items..." variant="rows" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.data.items.length === 0 ? (

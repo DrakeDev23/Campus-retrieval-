@@ -9,46 +9,19 @@ Rules:
   replaced with "[hidden]" in title, description and location.
 - All items: e-mail addresses and phone-number-like digit groups are replaced too, so finders
   cannot publish contact details or identity numbers by accident.
+- Search follows the same rules: students match `search_text`, which is built from the masked text
+  (core/masking.py), so a query can never find something the response hides.
 """
 
-import re
-
+from app.core.masking import HIDDEN, mask_contact_details, mask_identity_numbers, public_text
 from app.models.item import Item, is_sensitive_category
 from app.models.item_report import ItemReport
 from app.models.user import User
 from app.services.common import is_admin
 
-HIDDEN = "[hidden]"
-
-_LONG_NUMBER = re.compile(r"\b\d{9,10}\b")
-_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-# Digit groups joined by spaces, dots, dashes or brackets that add up to 9+ digits (phone
-# numbers). ISO dates (2026-01-10) have only 8 digits and stay readable.
-_PHONE = re.compile(r"(?<![\w])\+?\(?\d[\d\s().-]{7,}\d(?![\w])")
-
-
-def _digit_count(value: str) -> int:
-    return sum(c.isdigit() for c in value)
-
-
-def _mask_phone(match: re.Match) -> str:
-    return HIDDEN if _digit_count(match.group(0)) >= 9 else match.group(0)
-
-
-def mask_contact_details(text: str | None) -> str | None:
-    if not text:
-        return text
-    return _PHONE.sub(_mask_phone, _EMAIL.sub(HIDDEN, text))
-
-
-def mask_identity_numbers(text: str | None) -> str | None:
-    return _LONG_NUMBER.sub(HIDDEN, text) if text else text
-
-
-def public_text(text: str | None, *, sensitive: bool) -> str | None:
-    """Text as a student may see it."""
-    text = mask_contact_details(text)
-    return mask_identity_numbers(text) if sensitive else text
+__all__ = [
+    "HIDDEN", "display_title", "mask_contact_details", "mask_identity_numbers", "public_item_text", "public_text", "report_display_title",
+]
 
 
 def public_item_text(item: Item) -> dict[str, str | None]:

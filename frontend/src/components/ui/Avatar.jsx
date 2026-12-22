@@ -23,19 +23,19 @@ export function initialsFor(name) {
  */
 export default function Avatar({ url, name, size = 'sm', className = '' }) {
   const [broken, setBroken] = useState(null);
-  const box = `${SIZES[size] || SIZES.sm} shrink-0 rounded-full overflow-hidden bg-white ring-1 ring-slate-200 shadow-sm ${className}`;
+  const box = `${SIZES[size] || SIZES.sm} flex items-center justify-center shrink-0 rounded-full overflow-hidden ring-1 ring-slate-200 shadow-sm ${className}`;
   const label = name ? `Profile photo of ${name}` : 'Profile photo';
 
   if (url && broken !== url) {
     return (
-      <span className={box}>
-        <img src={url} alt={label} className="h-full w-full object-cover" referrerPolicy="no-referrer" onError={() => setBroken(url)} />
+      <span className={`${box} bg-white`}>
+        <img src={url} alt={label} className="block h-full w-full object-cover" referrerPolicy="no-referrer" onError={() => setBroken(url)} />
       </span>
     );
   }
   return (
     <span
-      className={`${box} bg-slate-100 text-slate-700 font-semibold flex items-center justify-center select-none`}
+      className={`${box} bg-slate-100 text-slate-700 font-semibold select-none`}
       role="img"
       aria-label={name ? `${name} has no profile photo` : 'No profile photo'}
       data-testid="default-avatar"

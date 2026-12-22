@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test/render.jsx';
-import { NAVIGATION } from '../../routes/navigation';
 import { ROUTES } from '../../routes/paths';
 import appSource from '../../App.jsx?raw';
 
@@ -23,7 +22,7 @@ vi.mock('../../api/services/conversationsService', () => ({ listConversations: (
 vi.mock('../../api/services/notificationsService', () => ({ listNotifications: () => Promise.resolve({ unread_count: 1, items: [] }) }));
 vi.mock('../../api/services/claimsService', () => ({ getClaim: (...a) => claimEndpoints(...a) }));
 
-const { default: Sidebar } = await import('../../components/app/Sidebar.jsx');
+const { default: NotificationBell } = await import('../../components/app/NotificationBell.jsx');
 const { default: MessagesPage } = await import('./MessagesPage.jsx');
 
 const conversation = {
@@ -41,7 +40,7 @@ const conversation = {
 function renderApp(route = '/dashboard') {
   return renderWithProviders(
     <>
-      <Sidebar />
+      <NotificationBell />
       <Routes>
         <Route path="*" element={<p>other page</p>} />
         <Route path={ROUTES.messages} element={<MessagesPage />} />
@@ -57,7 +56,7 @@ beforeEach(() => {
   claimEndpoints.mockReset();
 });
 
-describe.each([['student'], ['administrator']])('Messages sidebar link (%s)', (role) => {
+describe.each([['student'], ['administrator']])('Messages from the notification bell (%s)', (role) => {
   beforeEach(() => {
     session.role = role;
   });
@@ -65,7 +64,8 @@ describe.each([['student'], ['administrator']])('Messages sidebar link (%s)', (r
   it('opens the central inbox, not a single claim, and loads it without a 404', async () => {
     const user = userEvent.setup();
     renderApp();
-    await user.click(await screen.findByRole('link', { name: /^Messages/ }));
+    await user.click(await screen.findByRole('button', { name: /^Notifications/ }));
+    await user.click(screen.getByRole('link', { name: 'View all messages' }));
 
     expect(await screen.findByRole('heading', { name: 'Messages' })).toBeInTheDocument();
     expect(await screen.findByText('Blue umbrella')).toBeInTheDocument();
@@ -85,14 +85,6 @@ describe.each([['student'], ['administrator']])('Messages sidebar link (%s)', (r
 });
 
 describe('Messages navigation targets', () => {
-  it('points every role at the inbox route with no id segment', () => {
-    for (const links of Object.values(NAVIGATION)) {
-      const messages = links.find((l) => l.label === 'Messages');
-      expect(messages.to).toBe(ROUTES.messages);
-      expect(ROUTES.messages).not.toMatch(/:/);
-    }
-  });
-
   it('registers the inbox route inside the signed-in layout, outside the role-only groups', () => {
     const messagesRoute = appSource.indexOf('path={ROUTES.messages}');
     expect(messagesRoute).toBeGreaterThan(appSource.indexOf('<AppLayout />'));

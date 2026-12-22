@@ -15,6 +15,7 @@ import jwt
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
+from app.core.rate_limit import auth_failure_limit
 
 logger = logging.getLogger(__name__)
 
@@ -124,5 +125,6 @@ def get_clerk_user_id(request: Request) -> str:
         claims = verify_clerk_token(_bearer_token(request))
     except _AuthFailure as failure:
         logger.info("Rejected Clerk token: %s", failure)
+        auth_failure_limit(request)
         raise _unauthorized() from None
     return claims["sub"]

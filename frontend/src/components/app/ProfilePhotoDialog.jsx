@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation } from '@tanstack/react-query';
 import { useProfilePhoto } from '../../auth/identityContext';
+import { useModal } from '../../hooks/useModal';
 import Avatar from '../ui/Avatar';
 import FormError from '../ui/FormError';
 import { PHOTO_ACCEPT, photoProblem } from '../ui/photoFile';
@@ -11,6 +13,7 @@ export default function ProfilePhotoDialog({ open, onClose, name }) {
   const id = useId();
   const photo = useProfilePhoto();
   const inputRef = useRef(null);
+  const dialogRef = useRef(null);
   const [file, setFile] = useState(null);
   const [problem, setProblem] = useState(null);
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
@@ -30,20 +33,15 @@ export default function ProfilePhotoDialog({ open, onClose, name }) {
   const remove = useMutation({ mutationFn: () => photo.remove(), onSuccess: close });
   const busy = save.isPending || remove.isPending;
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => e.key === 'Escape' && !busy && close();
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  });
+  useModal(dialogRef, { open, onEscape: () => !busy && close() });
 
   if (!open) return null;
   const error = problem || (save.error || remove.error ? 'The photo could not be saved. Check your connection and try again.' : null);
 
-  return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
       <div aria-hidden="true" className="absolute inset-0 bg-slate-900/50" onClick={busy ? undefined : close} />
-      <div role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} className="relative w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} className="relative max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
         <h2 id={`${id}-title`} className="text-lg font-bold text-slate-900">
           Profile photo
         </h2>
@@ -88,11 +86,12 @@ export default function ProfilePhotoDialog({ open, onClose, name }) {
           </div>
         )}
         <div className="mt-4 flex justify-end">
-          <button type="button" className="text-sm font-semibold text-slate-600 hover:text-slate-900" onClick={close} disabled={busy}>
+          <button type="button" className="touch-target px-2 text-sm font-semibold text-slate-600 hover:text-slate-900" onClick={close} disabled={busy}>
             Cancel
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

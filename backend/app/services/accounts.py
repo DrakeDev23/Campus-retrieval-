@@ -20,7 +20,7 @@ from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
 from app.models.user import User
 from app.services import administrators, claims, clerk_users, lost_items, storage
-from app.services.common import conflict, forbidden, is_admin, not_found, utcnow
+from app.services.common import conflict, forbidden, is_admin, lock_account, lock_row, not_found, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +29,12 @@ _DELETED_NOTE = "Account deleted by user"
 
 
 def _cancel_pending_reports(db: Session, user: User) -> None:
+    """Locks each report first: one that staff approve at this moment is either cancelled before their decision or
+    left as they decided it, never overwritten."""
     for report in db.scalars(
         select(ItemReport).where(
             ItemReport.user_id == user.id, ItemReport.report_status == ReportStatus.PENDING_REVIEW, ItemReport.deleted_at.is_(None)
-        )
+        ).order_by(ItemReport.id).with_for_update().execution_options(populate_existing=True)
     ):
         report.report_status = ReportStatus.CANCELLED
 
@@ -47,12 +49,18 @@ def set_active(db: Session, admin: User, user_id: uuid.UUID, active: bool) -> Us
         # Same rule and same locks as /admin/administrators: lock every active administrator, re-read the target
         # under the lock, and refuse (409) if this would remove the last active one.
         locked = administrators.lock_active_administrators(db)
-        user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
-        if user is None or user.deleted_at is not None:
+    else:
+        locked = None
+    # Lock the account before its claims and reports, the same order as a submission (common.lock_account).
+    user = lock_row(db, select(User).where(User.id == user_id).with_for_update(key_share=True).execution_options(populate_existing=True))
+    if user is None or user.deleted_at is not None:
+        db.rollback()
+        raise not_found("user", user_id)
+    if is_admin(user) and not active and user.is_active:
+        if locked is None:  # promoted between the first read and the lock
             db.rollback()
-            raise not_found("user", user_id)
-        if user.is_active:
-            administrators.refuse_if_last_active(db, locked, user)
+            raise conflict("This account was just changed by someone else. Refresh and try again.")
+        administrators.refuse_if_last_active(db, locked, user)
     if user.is_active == active:
         db.rollback()  # release any locks taken above; nothing changed
         return user
@@ -67,18 +75,25 @@ def set_active(db: Session, admin: User, user_id: uuid.UUID, active: bool) -> Us
     return user
 
 
-def delete_account(db: Session, user: User) -> None:
-    if is_admin(user):
-        raise forbidden("account", user.id)
+def _refuse_with_approved_claim(db: Session, user: User) -> None:
     approved = db.scalar(
         select(Claim.id).where(
             Claim.claimant_user_id == user.id, Claim.claim_status == ClaimStatus.APPROVED, Claim.deleted_at.is_(None)
         ).limit(1)
     )
     if approved:
+        db.rollback()
         raise conflict("You have an approved claim waiting for pickup. Collect the item or ask staff to close the claim first.")
 
+
+def delete_account(db: Session, user: User) -> None:
+    if is_admin(user):
+        raise forbidden("account", user.id)
+    user = lock_account(db, user.id)  # no new claim or report from here on
+    _refuse_with_approved_claim(db, user)
     claims.withdraw_pending_for_user(db, user, user, _DELETED_NOTE)
+    # Again: staff may have approved one while its lock was awaited. No pending claim is left, so none can follow.
+    _refuse_with_approved_claim(db, user)
     _cancel_pending_reports(db, user)
 
 

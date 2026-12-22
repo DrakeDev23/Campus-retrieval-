@@ -36,7 +36,8 @@ describe('Avatar', () => {
     renderWithProviders(<Avatar url="https://img.clerk.com/abc" name="Del Noval" />);
     const img = screen.getByRole('img', { name: 'Profile photo of Del Noval' });
     expect(img).toHaveAttribute('src', 'https://img.clerk.com/abc');
-    expect(img).toHaveClass('object-cover');
+    expect(img).toHaveClass('block', 'h-full', 'w-full', 'object-cover');
+    expect(img.parentElement).toHaveClass('flex', 'w-10', 'h-10', 'shrink-0', 'rounded-full', 'overflow-hidden');
     fireEvent.error(img);
     expect(screen.getByTestId('default-avatar')).toHaveTextContent('DN');
   });

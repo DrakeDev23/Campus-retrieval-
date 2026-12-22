@@ -996,13 +996,19 @@ All endpoints in section 6 are implemented. Not implemented, by decision (Phase 
 ### 17.1 Behaviour that goes beyond the sections above
 
 - **Privacy shield (student responses).** For items whose category is an ID, wallet or document type (`items.is_sensitive`), students get no photos, and 9 to 10 digit numbers in the title, description and location are replaced with `[hidden]`. The same masking applies to the item inside claim responses (`POST /claims`, `GET /claims/{id}`, `GET /users/me/claims`), to `item_title` in `GET /claims/{id}/qr`, and to e-mail bodies. For every item, e-mail addresses and phone-number-like digit groups are masked in student responses. Administrators see the stored text. The rules live in `backend/app/services/privacy.py`.
-- **Search.** Sensitive items are excluded from student matches on `keyword` text, `location` and `sort=title` (sensitive items sort by category), so masked digits cannot be recovered through filters, counts or ordering.
-- **Lock timeout.** Claim review, new claims, withdrawals and item status changes wait at most `LOCK_TIMEOUT_SECONDS` (default 10) for the item row lock. After that the request fails with 409 "Another administrator is working on this item right now. Refresh the page and try again." and changes nothing.
+- **Search.** Sensitive items are excluded from student matches on `keyword` text, `location` and `sort=title` (sensitive items sort by category), so masked digits cannot be recovered through filters, counts or ordering. For all other found items and for other people's lost items, students match the masked text they are shown (`search_text`), so searching for part of a hidden phone number or e-mail address finds nothing. Staff, and the author of a lost report, search the stored text.
+- **Lock timeout.** Claim review, new claims, reports, withdrawals and status changes wait at most `LOCK_TIMEOUT_SECONDS` (default 10) for a row lock. After that the request fails with 409 "Someone else is working on this right now. Refresh the page and try again." and changes nothing.
 - **Uploads.** Photos are decoded and re-encoded server-side. Metadata (including GPS position) is removed, EXIF rotation is applied, and animated images keep only their first frame. Images over `MAX_IMAGE_PIXELS` (40 million) get 413 and undecodable files get 415. Request bodies are capped while streaming, so chunked uploads without `Content-Length` also get 413.
 - **Audit log.** Report decisions, claim decisions, item creation, item edits and item status changes each write one `app.audit` log line (actor, resource ID, decision or status values, never notes or item text). Claims additionally keep `claim_status_history`.
 - **Manual handover requirements.** `PATCH /items/{id}/status` with `resolved` now needs `id_verified: true` (the administrator checked the student's physical ID) and a `note` with the reason; otherwise 422 with `reason` `id_not_verified` or `reason_required`. The reason is stored in the staff-only status history and the audit line carries `via=manual`. Any open QR code of the claim is revoked.
 - **Release of uncollected items.** `PATCH /items/{id}/status` with `active` on a claimed item revokes the approval (claim becomes `rejected`, claimant is e-mailed).
-- **Limits.** Per-user caps on pending claims (10), pending reports (20) and photos per parent (8); per-user and per-address rate limits (429 with `Retry-After`).
+- **Limits.** Per-user caps on pending claims (10), pending reports (20) and photos per parent (8). Rate limits per account, per kind of action and per address (429 with `Retry-After`): see `docs/security-design.md` 20.5b.
+- **Repeated submissions.** A found or lost report identical to an open one of the same person from the last 5 minutes is refused with 409, `details.reason` `duplicate_submission` and `details.resource_id` of the existing report. The photo is not compared. The frontend opens the existing report.
+- **Contention.** When PostgreSQL gives up on a transaction because of another one (deadlock, serialization failure, lock timeout) the answer is 409 with `details.reason` `try_again`; nothing was saved. When no database connection is free within `DB_POOL_TIMEOUT_SECONDS` the answer is 503 with `Retry-After`.
+- **Recovery.** A found item can be recovered for one lost report only. Marking a second report recovered with the same `matched_item_id` is refused with 409 `match_already_recovered`.
+- **Message threads.** `GET /claims/{id}/messages` and `GET /lost-items/{id}/messages` return the newest 100 messages, oldest first. `limit` (1 to 100) and `before` (a message id of the same thread) read older ones.
+- **Claims of an item.** `GET /items/{id}/claims` returns pending claims first, then the approved one, then the rest; at most 200 per call (`limit`, `offset`).
+- **Request size.** Only multipart uploads may be as large as `MAX_UPLOAD_BYTES`; other bodies are limited to 128 KB (413). `page` is at most 10000 (422).
 
 ### 17.3 Administrator management (`/api/v1/admin/administrators`, administrators only)
 
@@ -1041,7 +1047,7 @@ Nothing in this section exists in the router. Calling any of it returns 404. The
 
 ## 19. Pickup PIN Handover Verification (DEV-106 / DEV-108) (legacy)
 
-> **Legacy.** The QR handover (section 20) is the primary workflow. This PIN workflow stays available, unchanged, while `PICKUP_PIN_ENABLED=true` (the default during the transition) so it can serve as a rollback path. With `PICKUP_PIN_ENABLED=false` its three endpoints answer 404 and the PIN screens are hidden. The PIN tables and code are removed only by a later, separately approved migration (0008).
+> **Legacy.** The QR handover (section 20) is the primary workflow. This PIN workflow stays available, unchanged, while `PICKUP_PIN_ENABLED=true` (the default during the transition) so it can serve as a rollback path. With `PICKUP_PIN_ENABLED=false` its three endpoints answer 404 and the PIN screens are hidden. The PIN tables and code are removed only by a later, separately approved migration (not `0008`, which adds the Lost Items tables).
 
 ### 19.1 Lifecycle
 

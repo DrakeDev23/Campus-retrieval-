@@ -41,7 +41,7 @@ export default function MessagesPage() {
       </header>
 
       {query.isPending ? (
-        <LoadingState label="Loading messages..." />
+        <LoadingState label="Loading messages..." variant="rows" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.data.items.length === 0 ? (

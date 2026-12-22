@@ -10,3 +10,8 @@ export function formErrorMessage(error) {
   const { title, message } = describeError(error);
   return message || title;
 }
+
+export const DUPLICATE_FLASH = 'You had already submitted this report, so it was not sent again. This is the one we received.';
+
+/** The id of the report that already exists, if the server refused this one as a repeat (a retry after a lost response). */
+export const duplicateOf = (error) => (error?.details?.reason === 'duplicate_submission' ? error.details.resource_id : null);

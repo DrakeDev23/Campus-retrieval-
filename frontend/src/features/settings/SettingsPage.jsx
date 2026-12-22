@@ -45,7 +45,7 @@ export default function SettingsPage() {
             </h2>
           </div>
           {!editing && (
-            <button type="button" onClick={() => setEditing(true)} className="text-xs font-semibold text-blue-600 hover:text-blue-700">
+            <button type="button" onClick={() => setEditing(true)} className="touch-target shrink-0 whitespace-nowrap px-2 text-xs font-semibold text-blue-600 hover:text-blue-700">
               Edit name
             </button>
           )}
@@ -56,7 +56,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => setPhotoOpen(true)}
-              className="group relative rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="group relative inline-flex shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               aria-label={photo.url ? 'Change profile photo' : 'Add a profile photo'}
               title={photo.url ? 'Change profile photo' : 'Add a profile photo'}
             >

@@ -179,14 +179,14 @@ export default function AdministratorsPage() {
       <AddAdministratorForm onDone={(result) => setNotice(resultMessage(result))} />
 
       {query.isPending ? (
-        <LoadingState label="Loading administrators..." />
+        <LoadingState label="Loading administrators..." variant="rows" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : (
         <>
           <section aria-label="Administrator accounts">
             <div className="overflow-x-auto bg-white rounded-2xl border border-slate-200">
-              <table className="min-w-full text-sm">
+              <table className="stacked-table min-w-full text-sm">
                 <caption className="sr-only">Administrators</caption>
                 <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
@@ -208,10 +208,10 @@ export default function AdministratorsPage() {
                           </p>
                           <p className="text-xs text-slate-500 break-all">{admin.email}</p>
                         </td>
-                        <td className="px-4 py-3">
+                        <td data-label="Status" className="px-4 py-3">
                           <StatusBadge tone={admin.is_active ? 'green' : 'red'}>{admin.is_active ? 'Active' : 'Deactivated'}</StatusBadge>
                         </td>
-                        <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatTimestamp(admin.created_at)}</td>
+                        <td data-label="Added" className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatTimestamp(admin.created_at)}</td>
                         <td className="px-4 py-3">
                           <div className="flex flex-wrap justify-end gap-2">
                             {admin.is_active ? (

@@ -18,6 +18,12 @@ server {
     server_name _;
     root /usr/share/nginx/html;
 
+    # Text assets only: photos and wasm-heavy bundles are already compressed or cached. API responses are left alone.
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript text/javascript application/json image/svg+xml;
+
     client_max_body_size 6m;   # backend MAX_UPLOAD_BYTES (5 MB) plus multipart overhead
 
     # Security headers are set per location: nginx drops server-level add_header in any location
@@ -42,6 +48,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Request-ID $request_id_out;
         proxy_read_timeout 60s;
+        gzip off;
     }
 
     # Hashed build assets never change: cache for a year.
@@ -52,13 +59,14 @@ server {
         try_files $uri =404;
     }
 
+    # camera=(self): administrators scan pickup QR codes with the device camera.
     # SPA routing: unknown paths serve index.html, which must never be cached.
     location / {
         add_header Cache-Control "no-cache" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Permissions-Policy "camera=(self), microphone=(), geolocation=()" always;
         add_header Content-Security-Policy "${CONTENT_SECURITY_POLICY}" always;
         add_header Content-Security-Policy-Report-Only "${CONTENT_SECURITY_POLICY_REPORT_ONLY}" always;
         try_files $uri $uri/ /index.html;

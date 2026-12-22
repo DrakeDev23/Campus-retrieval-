@@ -46,7 +46,7 @@ export default function ErrorState({ error, onRetry, title, message, action }) {
           <button
             type="button"
             onClick={() => onRetry()}
-            className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="touch-target px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             Try again
           </button>

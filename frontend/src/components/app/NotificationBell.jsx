@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useNotifications } from '../../hooks/useNotifications';
 import { useCurrentUser } from '../../auth/CurrentUserProvider';
-import { messageThreadPath } from '../../routes/paths';
+import { ROUTES, messageThreadPath } from '../../routes/paths';
 import { Bell } from './icons';
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -37,7 +37,7 @@ export default function NotificationBell() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="relative p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="relative p-3 lg:p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         aria-label={total ? `Notifications, ${total} unread` : 'Notifications'}
         aria-expanded={open}
         aria-haspopup="true"
@@ -81,6 +81,13 @@ export default function NotificationBell() {
               ))}
             </ul>
           )}
+          <Link
+            to={ROUTES.messages}
+            onClick={() => setOpen(false)}
+            className="block rounded-b-xl border-t border-slate-100 px-4 py-3 text-center text-sm font-semibold text-blue-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+          >
+            View all messages
+          </Link>
         </div>
       )}
     </div>

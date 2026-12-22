@@ -1,23 +1,37 @@
-"""In-process sliding-window rate limiting (security-design.md §7.10).
+"""Rate limiting (security-design.md §7.10). Every refusal is a 429 with a Retry-After header.
 
-Two kinds of limit, both returning 429 with a Retry-After header:
-- `ip_rate_limit`: applied to the whole API router, keyed by client address.
-- `user_rate_limit(scope, limit)`: per-route, keyed by the authenticated local user, so one
-  student cannot exhaust another's allowance and shared campus NAT addresses are not punished
-  for write actions.
+Who is counted
+- `ip_rate_limit`: every API request, by client address. A whole campus can share one NAT address, so this is a
+  high ceiling against floods, not the per-person limit.
+- `enforce_account_limit`: every authenticated request, by the verified Clerk ID (`resolve_current_user`).
+- `user_rate_limit(scope, setting)`: one kind of action (claims, uploads, search, ...), by local user ID.
+- `auth_failure_limit`: rejected tokens, by address. Only the failing requests are refused, so one device guessing
+  tokens cannot lock out classmates behind the same address.
+- `enforce_provision_limit`: first sign-ins that call the Clerk API, by the verified Clerk ID.
 
-State lives in this process only. With several workers each has its own counters; use a shared
-store (e.g. Redis) before scaling out. Behind a reverse proxy, run uvicorn with --proxy-headers
-and --forwarded-allow-ips so request.client is the real client.
+No key is read from a request header. `request.client` is the peer address, or X-Forwarded-For only when the peer is
+a trusted proxy (uvicorn --proxy-headers --forwarded-allow-ips); nginx overwrites that header with the real address.
+
+Where counts live (RATE_LIMIT_BACKEND)
+- "memory" (default): exact sliding window in this process. Correct for one worker.
+- "database": `rate_limit_counters` in PostgreSQL, shared by every worker and replica. No extra service to run; one
+  small upsert per check, on its own connections. If the database cannot answer, that check falls back to memory.
 """
 
+import logging
+import random
 import threading
 import time
 from collections import defaultdict, deque
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 _WINDOW_SECONDS = 60.0
 
@@ -35,7 +49,7 @@ class SlidingWindowLimiter:
             while hits and hits[0] <= now - window:
                 hits.popleft()
             if len(hits) >= limit:
-                return max(hits[0] + window - now, 1.0)
+                return max(hits[0] + window - now, 1.0) if hits else window
             hits.append(now)
             if len(self._hits) > 50_000:
                 self._evict(now, window)
@@ -50,7 +64,68 @@ class SlidingWindowLimiter:
             self._hits.clear()
 
 
+class DatabaseLimiter:
+    """Sliding-window counter shared through PostgreSQL. Each key has one row per fixed window; the estimate is this
+    window's count plus the previous window's, weighted by how much of it still overlaps the last 60 seconds.
+    The upsert only counts a hit that is allowed, in one atomic statement, so simultaneous requests on different
+    workers cannot pass the limit together and refused requests do not prolong the wait."""
+
+    _HIT = text(
+        "INSERT INTO rate_limit_counters (key, window_start, hits) VALUES (:key, :start, 1) "
+        "ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limit_counters.hits + 1 "
+        "WHERE rate_limit_counters.hits < :allowed RETURNING hits"
+    )
+    _PREVIOUS = text("SELECT hits FROM rate_limit_counters WHERE key = :key AND window_start = :start")
+    _PURGE = text("DELETE FROM rate_limit_counters WHERE window_start < :before")
+    _PURGE_CHANCE = 0.002
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def check(self, key: str, limit: int, window: float = _WINDOW_SECONDS, now: float | None = None) -> float | None:
+        now = time.time() if now is None else now  # wall clock: workers must agree on the window
+        size = int(window)
+        start = int(now // size) * size
+        elapsed = now - start
+        with self._engine.begin() as conn:
+            previous = conn.scalar(self._PREVIOUS, {"key": key, "start": start - size}) or 0
+            allowed = int(limit - previous * (1 - elapsed / size))
+            counted = allowed >= 1 and conn.scalar(self._HIT, {"key": key, "start": start, "allowed": allowed}) is not None
+            if random.random() < self._PURGE_CHANCE:
+                conn.execute(self._PURGE, {"before": start - 2 * size})
+        return None if counted else max(size - elapsed, 1.0)
+
+
 limiter = SlidingWindowLimiter()
+_shared: DatabaseLimiter | None = None
+_shared_lock = threading.Lock()
+
+
+def _database_limiter() -> DatabaseLimiter:
+    """Its own small pool: a request already holding a session connection must never wait for a second one from the
+    same pool, or a busy moment could leave every request waiting on the others."""
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            from app.core.database import make_engine
+
+            _shared = DatabaseLimiter(make_engine(settings.DATABASE_URL, pool_size=3, max_overflow=5, pool_timeout=2))
+        return _shared
+
+
+def reset_database_limiter() -> None:
+    global _shared
+    with _shared_lock:
+        _shared = None
+
+
+def _check(key: str, limit: int) -> float | None:
+    if settings.RATE_LIMIT_BACKEND == "database":
+        try:
+            return _database_limiter().check(key, limit)
+        except SQLAlchemyError as exc:
+            logger.error("Shared rate limiter unavailable (%s); counting in this process", type(exc).__name__)
+    return limiter.check(key, limit)
 
 
 def _too_many(retry_after: float) -> HTTPException:
@@ -62,13 +137,38 @@ def _too_many(retry_after: float) -> HTTPException:
     )
 
 
-def ip_rate_limit(request: Request) -> None:
+def _enforce(key: str, limit: int) -> None:
     if not settings.RATE_LIMIT_ENABLED:
         return
-    host = request.client.host if request.client else "unknown"
-    retry = limiter.check(f"ip:{host}", settings.RATE_LIMIT_IP_PER_MINUTE)
+    retry = _check(key, limit)
     if retry is not None:
         raise _too_many(retry)
+
+
+def _address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def ip_rate_limit(request: Request) -> None:
+    """Always counted in memory: it runs on every request, and a flood must not become database load."""
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    retry = limiter.check(f"ip:{_address(request)}", settings.RATE_LIMIT_IP_PER_MINUTE)
+    if retry is not None:
+        raise _too_many(retry)
+
+
+def auth_failure_limit(request: Request) -> None:
+    """Call when a token was rejected: 429 instead of 401 once this address has failed too often."""
+    _enforce(f"authfail:{_address(request)}", settings.RATE_LIMIT_AUTH_FAILURES_PER_MINUTE)
+
+
+def enforce_account_limit(clerk_user_id: str) -> None:
+    _enforce(f"account:{clerk_user_id}", settings.RATE_LIMIT_USER_PER_MINUTE)
+
+
+def enforce_provision_limit(clerk_user_id: str) -> None:
+    _enforce(f"provision:{clerk_user_id}", settings.RATE_LIMIT_PROVISION_PER_MINUTE)
 
 
 def user_rate_limit(scope: str, setting_name: str):
@@ -76,10 +176,6 @@ def user_rate_limit(scope: str, setting_name: str):
     from app.api.deps import get_current_user
 
     def dependency(user=Depends(get_current_user)) -> None:
-        if not settings.RATE_LIMIT_ENABLED:
-            return
-        retry = limiter.check(f"{scope}:{user.id}", getattr(settings, setting_name))
-        if retry is not None:
-            raise _too_many(retry)
+        _enforce(f"{scope}:{user.id}", getattr(settings, setting_name))
 
     return dependency

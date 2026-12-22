@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { listLostItems, listMyLostItems } from '../../api/services/lostItemsService';
 import { queryKeys } from '../../api/queryKeys';
-import { LOST_ITEM_STATUS, PAGINATION } from '../../constants/enums';
+import { LOST_ITEM_STATUS } from '../../constants/enums';
 import { ROUTES, lostItemPath, reportNewPath } from '../../routes/paths';
 import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
@@ -14,10 +14,10 @@ import Pagination from '../items/Pagination';
 import LostItemCard from './LostItemCard';
 import LostItemFilters from './LostItemFilters';
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 6;
 const TABS = [
   { id: 'all', label: 'Reports from students' },
-  { id: 'mine', label: 'My reports' },
+  { id: 'mine', label: 'My lost reports' },
 ];
 const MY_STATUSES = Object.values(LOST_ITEM_STATUS);
 
@@ -83,7 +83,7 @@ export default function LostItemsPage() {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => navigate({ tab: t.id, keyword: '', category: '', status: '' })}
-            className={`-mb-0.5 px-4 py-2.5 text-sm font-bold border-b-2 rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+            className={`touch-target -mb-0.5 px-3 sm:px-4 py-2.5 text-sm font-bold border-b-2 rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               tab === t.id ? 'border-blue-700 text-blue-900 bg-blue-50/50' : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -105,10 +105,10 @@ export default function LostItemsPage() {
 }
 
 function Results({ query, tab, filtered, page, onPage }) {
-  if (query.isPending) return <LoadingState label="Loading lost items..." />;
+  if (query.isPending) return <LoadingState label="Loading lost items..." variant="cards" />;
   if (query.isError) return <ErrorState error={query.error} onRetry={query.refetch} />;
 
-  const { items = [], total = 0, page_size: pageSize = PAGINATION.DEFAULT_PAGE_SIZE } = query.data;
+  const { items = [], total = 0, page_size: pageSize = PAGE_SIZE } = query.data;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const updating = query.isPlaceholderData;
 
@@ -143,7 +143,7 @@ function Results({ query, tab, filtered, page, onPage }) {
     <section aria-label="Lost item reports" aria-busy={updating} className="space-y-5">
       <p className="text-sm text-slate-600" aria-live="polite">
         {total} report{total === 1 ? '' : 's'}
-        {updating && <span className="ml-2 text-slate-400">Updating...</span>}
+        {updating && <span className="ml-2 text-slate-500">Updating...</span>}
       </p>
       <ul className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 transition-opacity ${updating ? 'opacity-60' : ''}`}>
         {items.map((report) => (

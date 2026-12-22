@@ -25,10 +25,19 @@ def _sqlalchemy_url(url: str) -> str:
     return url
 
 
-def make_engine(url: str) -> Engine:
+def make_engine(url: str, **pool_options) -> Engine:
     url = _sqlalchemy_url(url)
-    connect_args = {"connect_timeout": settings.DB_CONNECT_TIMEOUT_SECONDS} if url.startswith("postgresql+psycopg://") else {}
-    return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
+    if not url.startswith("postgresql+psycopg://"):
+        return create_engine(url, pool_pre_ping=True, hide_parameters=True)
+    options = {
+        "pool_size": settings.DB_POOL_SIZE,
+        "max_overflow": settings.DB_MAX_OVERFLOW,
+        "pool_timeout": settings.DB_POOL_TIMEOUT_SECONDS,
+        "pool_recycle": settings.DB_POOL_RECYCLE_SECONDS,
+        **pool_options,
+    }
+    # hide_parameters: a database error in the log must not carry the values (names, e-mails, messages) of the query.
+    return create_engine(url, pool_pre_ping=True, hide_parameters=True, connect_args={"connect_timeout": settings.DB_CONNECT_TIMEOUT_SECONDS}, **options)
 
 
 engine = make_engine(settings.DATABASE_URL)

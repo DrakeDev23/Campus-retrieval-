@@ -37,7 +37,6 @@ from urllib.parse import quote
 import httpx
 import magic
 from fastapi import HTTPException, UploadFile, status
-from fastapi.concurrency import run_in_threadpool
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import settings
@@ -142,6 +141,46 @@ def _local_delete(key: str) -> None:
 
 # ---- Supabase -----------------------------------------------------------------------------------------------
 
+class SignedUrlCache:
+    """Signed URLs handed out recently, so listing the same photos again needs no call to Supabase and the browser
+    can use its own cached copy (a new signature is a new URL, which would be downloaded again).
+
+    A URL is reused only during the first half of its life, so whoever receives it has at least half of
+    PRESIGNED_URL_TTL_SECONDS left. Who may see a photo is decided before any URL is looked up here. Per process;
+    deleting a photo drops its entry."""
+
+    _MAX_ENTRIES = 5000
+
+    def __init__(self) -> None:
+        self._urls: dict[str, tuple[str, float]] = {}
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> str | None:
+        with self._lock:
+            entry = self._urls.get(key)
+            return entry[0] if entry and entry[1] > time.monotonic() else None
+
+    def put(self, key: str, url: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if len(self._urls) >= self._MAX_ENTRIES:
+                self._urls = {k: v for k, v in self._urls.items() if v[1] > now}
+                if len(self._urls) >= self._MAX_ENTRIES:
+                    self._urls.clear()
+            self._urls[key] = (url, now + settings.PRESIGNED_URL_TTL_SECONDS / 2)
+
+    def drop(self, key: str) -> None:
+        with self._lock:
+            self._urls.pop(key, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._urls.clear()
+
+
+signed_urls = SignedUrlCache()
+
+
 def storage_base_url() -> str:
     return f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1"
 
@@ -173,6 +212,7 @@ def reset_client() -> None:
         if _client is not None:
             _client.close()
         _client = None
+    signed_urls.clear()
 
 
 def _bucket() -> str:
@@ -202,6 +242,22 @@ def sanitize_filename(filename: str | None) -> str | None:
     return name[:255] or None
 
 
+_decode_slots = threading.BoundedSemaphore(max(1, settings.IMAGE_DECODE_CONCURRENCY))
+_DECODE_WAIT_SECONDS = 20
+
+
+def _reencode_in_turn(data: bytes, mime_type: str) -> bytes:
+    """At most IMAGE_DECODE_CONCURRENCY photos are held decoded in memory at once, however many arrive together."""
+    if not _decode_slots.acquire(timeout=_DECODE_WAIT_SECONDS):
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Many photos are being uploaded right now. Try again in a moment.", headers={"Retry-After": "10"}
+        )
+    try:
+        return _reencode(data, mime_type)
+    finally:
+        _decode_slots.release()
+
+
 def _reencode(data: bytes, mime_type: str) -> bytes:
     """Decode the whole image and write it out again (security-design.md §9.1).
 
@@ -210,7 +266,7 @@ def _reencode(data: bytes, mime_type: str) -> bytes:
     position and camera details phones embed. Animated images keep their first frame."""
     expected = _PIL_FORMATS[mime_type]
     try:
-        with Image.open(io.BytesIO(data)) as image:
+        with Image.open(io.BytesIO(data), formats=[expected]) as image:  # never try Pillow's other decoders
             if image.format != expected:
                 raise ValueError("format mismatch")
             if image.width * image.height > settings.MAX_IMAGE_PIXELS:
@@ -234,12 +290,13 @@ def _reencode(data: bytes, mime_type: str) -> bytes:
     return result
 
 
-async def read_validated_image(upload: UploadFile) -> ValidatedImage:
+def read_validated_image(upload: UploadFile) -> ValidatedImage:
     """413 if larger than MAX_UPLOAD_BYTES, 422 if empty, 415 if the bytes are not JPEG/PNG/WebP
-    or do not match a declared image Content-Type."""
+    or do not match a declared image Content-Type. Blocking (reads the spooled file, decodes the photo): call it from
+    a plain `def` route, which FastAPI runs in a worker thread, never from an `async def` one."""
     limit = settings.MAX_UPLOAD_BYTES
     chunks, size = [], 0
-    while chunk := await upload.read(_READ_CHUNK):
+    while chunk := upload.file.read(_READ_CHUNK):
         size += len(chunk)
         if size > limit:
             raise HTTPException(
@@ -258,7 +315,7 @@ async def read_validated_image(upload: UploadFile) -> ValidatedImage:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The file content does not match its declared type."
         )
-    data = await run_in_threadpool(_reencode, data, detected)
+    data = _reencode_in_turn(data, detected)
     return ValidatedImage(data, detected, _EXTENSIONS[detected], sanitize_filename(upload.filename))
 
 
@@ -298,6 +355,7 @@ def supabase_put_object(key: str, image: ValidatedImage) -> None:
 
 def delete_object_strict(key: str) -> None:
     """Delete one object. Deleting a key that is already gone is fine; any other failure raises StorageUnavailable."""
+    signed_urls.drop(key)
     if is_local():
         return _local_delete(key)
     if not is_configured():
@@ -338,16 +396,24 @@ def presigned_get_urls(keys: list[str]) -> dict[str, str]:
         return {key: local_signed_url(key) for key in unique}
     if not is_configured():
         raise StorageNotConfigured("photo storage is not configured")
+    found = {key: url for key in unique if (url := signed_urls.get(key))}
+    missing = [key for key in unique if key not in found]
+    if not missing:
+        return found
     try:
-        response = get_client().post(f"/object/sign/{_bucket()}", json={"expiresIn": settings.PRESIGNED_URL_TTL_SECONDS, "paths": unique})
+        response = get_client().post(f"/object/sign/{_bucket()}", json={"expiresIn": settings.PRESIGNED_URL_TTL_SECONDS, "paths": missing})
         if response.status_code != 200:
-            raise _fail("sign", f"{len(unique)} object(s)", response)
+            raise _fail("sign", f"{len(missing)} object(s)", response)
         rows = response.json()
     except httpx.HTTPError as exc:
         raise _fail("sign", f"{len(unique)} object(s)", exc=exc) from exc
     except ValueError as exc:
         raise _fail("sign", f"{len(unique)} object(s)", exc=exc) from exc
-    return {row["path"]: _absolute(row["signedURL"]) for row in rows if isinstance(row, dict) and row.get("signedURL") and row.get("path")}
+    for row in rows:
+        if isinstance(row, dict) and row.get("signedURL") and row.get("path"):
+            found[row["path"]] = _absolute(row["signedURL"])
+            signed_urls.put(row["path"], found[row["path"]])
+    return found
 
 
 def presigned_get_url(key: str) -> str:
@@ -355,7 +421,11 @@ def presigned_get_url(key: str) -> str:
         return local_signed_url(key)
     if not is_configured():
         raise StorageNotConfigured("photo storage is not configured")
-    return supabase_presigned_get_url(key)
+    url = signed_urls.get(key)
+    if url is None:
+        url = supabase_presigned_get_url(key)
+        signed_urls.put(key, url)
+    return url
 
 
 def supabase_presigned_get_url(key: str) -> str:

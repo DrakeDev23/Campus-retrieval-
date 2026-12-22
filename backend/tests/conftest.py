@@ -58,9 +58,20 @@ ELF_BYTES = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 120
 
 
 @pytest.fixture(autouse=True)
-def _reset_rate_limits():
+def _no_real_providers(monkeypatch):
+    """The suite must never reach the developer's Clerk or Resend account, although `settings` is loaded from
+    backend/.env. Tests that need a provider replace the call and set a fake key themselves. The unroutable address
+    stops anything that is forgotten."""
+    monkeypatch.setattr(settings, "CLERK_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "CLERK_API_URL", "https://clerk.invalid/v1")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "")
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits(monkeypatch):
     from app.core.rate_limit import limiter
 
+    monkeypatch.setattr(settings, "RATE_LIMIT_BACKEND", "memory")  # whatever the developer's backend/.env says
     limiter.reset()
     yield
     limiter.reset()

@@ -9,7 +9,7 @@ import FormError from '../../components/ui/FormError';
 import { formErrorMessage } from '../../components/ui/formErrors';
 
 const small =
-  'inline-flex items-center rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50';
+  'touch-target inline-flex items-center rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50';
 
 /** Delete (soft delete) an item, after confirmation. `onDeleted` runs after the server accepted it. */
 export default function DeleteItemButton({ item, onDeleted, className = small, label = 'Delete' }) {

@@ -14,11 +14,14 @@ import ItemFilters from './ItemFilters';
 import ItemResultCard from './ItemResultCard';
 import Pagination from './Pagination';
 import { hasActiveFilters, readItemSearch, toSearchParams } from './searchParams';
+import { useActiveClaims } from '../claims/useActiveClaim';
 
-const linkButton = 'px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50';
+const PAGE_SIZE = 6;
+const linkButton = 'touch-target inline-flex items-center px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50';
 
 export default function ItemSearchPage() {
   const { isAdmin } = useCurrentUser();
+  const { byItem: activeClaims } = useActiveClaims(!isAdmin);
   const location = useLocation();
   const [flash, setFlash] = useState(location.state?.flash || null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -27,7 +30,7 @@ export default function ItemSearchPage() {
 
   const query = useQuery({
     queryKey: queryKeys.items.list(search),
-    queryFn: ({ signal }) => listItems({ ...search, pageSize: PAGINATION.DEFAULT_PAGE_SIZE }, { signal }),
+    queryFn: ({ signal }) => listItems({ ...search, pageSize: PAGE_SIZE }, { signal }),
     placeholderData: keepPreviousData,
   });
 
@@ -65,13 +68,14 @@ export default function ItemSearchPage() {
         onClear={clearFilters}
         onPageChange={goToPage}
         isAdmin={isAdmin}
+        activeClaims={activeClaims}
       />
     </div>
   );
 }
 
-function Results({ query, search, returnSearch, onClear, onPageChange, isAdmin }) {
-  if (query.isPending) return <LoadingState label="Searching items..." />;
+function Results({ query, search, returnSearch, onClear, onPageChange, isAdmin, activeClaims }) {
+  if (query.isPending) return <LoadingState label="Searching items..." variant="cards" />;
 
   if (query.isError) {
     const action = [400, 422].includes(query.error?.status) && (
@@ -82,7 +86,7 @@ function Results({ query, search, returnSearch, onClear, onPageChange, isAdmin }
     return <ErrorState error={query.error} onRetry={query.refetch} action={action || null} />;
   }
 
-  const { items = [], total = 0, page_size: pageSize = PAGINATION.DEFAULT_PAGE_SIZE } = query.data;
+  const { items = [], total = 0, page_size: pageSize = PAGE_SIZE } = query.data;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const updating = query.isPlaceholderData;
 
@@ -129,11 +133,11 @@ function Results({ query, search, returnSearch, onClear, onPageChange, isAdmin }
     <section aria-label="Search results" aria-busy={updating} className="space-y-5">
       <p className="text-sm text-slate-600" aria-live="polite">
         Showing {first}–{last} of {total} item{total === 1 ? '' : 's'}
-        {updating && <span className="ml-2 text-slate-400">Updating...</span>}
+        {updating && <span className="ml-2 text-slate-500">Updating...</span>}
       </p>
       <ul className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 transition-opacity ${updating ? 'opacity-60' : ''}`}>
         {items.map((item) => (
-          <ItemResultCard key={item.id} item={item} returnSearch={returnSearch} isAdmin={isAdmin} />
+          <ItemResultCard key={item.id} item={item} returnSearch={returnSearch} isAdmin={isAdmin} hasActiveClaim={activeClaims.has(item.id)} />
         ))}
       </ul>
       <Pagination page={search.page} totalPages={totalPages} onPageChange={onPageChange} disabled={updating} />

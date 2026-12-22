@@ -9,7 +9,7 @@ import ItemStatusBadge from './ItemStatusBadge';
 import { formatTimestamp } from './format';
 
 /** `isAdmin` adds Manage and Delete under the card (outside the link, so they are separate controls). */
-export default function ItemResultCard({ item, returnSearch, isAdmin = false }) {
+export default function ItemResultCard({ item, returnSearch, isAdmin = false, hasActiveClaim = false }) {
   const canClaim = !isAdmin && item.item_status === ITEM_STATUS.ACTIVE;
   const isSensitive = Boolean(item.is_sensitive);
   return (
@@ -36,11 +36,20 @@ export default function ItemResultCard({ item, returnSearch, isAdmin = false }) 
       {canClaim && (
         <div className="flex items-center justify-end gap-2 rounded-b-2xl border border-slate-200 bg-slate-50 px-5 py-2.5">
           {item.is_own_report ? (
-            <span className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Your Report</span>
+            <span className="touch-target inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Your Report</span>
+          ) : hasActiveClaim ? (
+            <button
+              type="button"
+              disabled
+              className="touch-target inline-flex cursor-not-allowed items-center rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white opacity-60"
+              aria-label={`Claim submitted: ${item.title}`}
+            >
+              Claim submitted
+            </button>
           ) : (
             <Link
               to={claimItemPath(item.id)}
-              className="inline-flex items-center rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="touch-target inline-flex items-center rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               aria-label={`Claim Item: ${item.title}`}
             >
               Claim Item
@@ -52,7 +61,7 @@ export default function ItemResultCard({ item, returnSearch, isAdmin = false }) 
         <div className="flex items-center justify-end gap-2 rounded-b-2xl border border-slate-200 bg-slate-50 px-5 py-2.5">
           <Link
             to={adminItemPath(item.id)}
-            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="touch-target inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             aria-label={`Manage ${item.title}`}
           >
             Manage

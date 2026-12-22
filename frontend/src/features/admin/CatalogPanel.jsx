@@ -78,7 +78,7 @@ export default function CatalogPanel() {
       </div>
 
       {query.isPending ? (
-        <LoadingState label="Loading catalog..." />
+        <LoadingState label="Loading catalog..." variant="rows" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.data.items.length === 0 ? (
@@ -86,7 +86,7 @@ export default function CatalogPanel() {
       ) : (
         <>
           <div className="overflow-x-auto bg-white rounded-2xl border border-slate-200">
-            <table className="min-w-full text-sm">
+            <table className="stacked-table min-w-full text-sm">
               <caption className="sr-only">Catalog items</caption>
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
@@ -106,13 +106,13 @@ export default function CatalogPanel() {
                         {categoryLabel(item.category)} · {item.location_found_or_lost}
                       </p>
                     </td>
-                    <td className="px-4 py-3">
+                    <td data-label="Status" className="px-4 py-3">
                       <ItemStatusBadge status={item.item_status} />
                     </td>
-                    <td className="px-4 py-3 text-slate-700">{item.pending_claim_count ?? 0}</td>
-                    <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatTimestamp(item.updated_at)}</td>
+                    <td data-label="Pending claims" className="px-4 py-3 text-slate-700">{item.pending_claim_count ?? 0}</td>
+                    <td data-label="Updated" className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatTimestamp(item.updated_at)}</td>
                     <td className="px-4 py-3 text-right">
-                      <Link to={adminItemPath(item.id)} className="font-semibold text-blue-700 hover:text-blue-800" aria-label={`Manage ${item.title}`}>
+                      <Link to={adminItemPath(item.id)} className="touch-target inline-flex items-center font-semibold text-blue-700 hover:text-blue-800" aria-label={`Manage ${item.title}`}>
                         Manage
                       </Link>
                     </td>

@@ -18,7 +18,7 @@ Related: `backend/.env.production.example` (every variable), `docs/security-desi
 AWS S3 is no longer used or required: there is no AWS variable, no `boto3` dependency and no AWS account involved.
 
 Constraints that must hold in every deployed environment:
-- Run exactly one API container (`WEB_CONCURRENCY=1`). Rate-limit counters are in process memory and queued e-mails are lost if the process stops.
+- Run exactly one API container (`WEB_CONCURRENCY=1`). Queued e-mails are lost if the process stops, and rate-limit counters are in process memory unless `RATE_LIMIT_BACKEND=database`.
 - TLS and HSTS are provided by the platform in front of nginx (nginx serves plain HTTP on 8080).
 - Migrations (`alembic upgrade head`) run once, before the new API starts, over a **direct** (non-pooled) database connection.
 
@@ -41,6 +41,9 @@ Real values live only in the platform's secret store or in `backend/.env.product
 | `QR_SIGNING_SECRET` | random 48+ chars | different random 48+ chars | `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `PICKUP_PIN_SECRET` | random 48+ chars | different random 48+ chars | Must differ from `QR_SIGNING_SECRET`. Rotation: `docs/security-design.md` 12.6 |
 | `RATE_LIMIT_ENABLED` | `true` | `true` | |
+| `RATE_LIMIT_IP_PER_MINUTE` | `3000` | `3000` | An existing file may still say `240`, which a campus network behind one address reaches quickly. Raise it with this release |
+| `RATE_LIMIT_BACKEND` | `memory` | `memory` | `database` when running more than one worker or replica |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | `10`, `10` | `10`, `10` | (size + overflow) x workers must stay below the database connection limit |
 | `WEB_CONCURRENCY` | `1` | `1` | |
 
 Use separate secrets for staging and production. A secret that has been pasted into chat, a ticket or a log is burned: generate a new one.
@@ -123,9 +126,19 @@ SOURCE_DATABASE_URL=... RESTORE_DATABASE_URL=.../campus_restore_scratch ops/back
 3. Rehearse the restore once on a scratch database with `ops/backup-restore-check.sh` (it dumps the source, restores into a disposable database whose name contains `scratch`, `restore` or `test`, and compares the Alembic revision and every table's row count). It only reads the source and refuses to run against the same database.
 4. Record the current revision (`alembic current`) so the rollback target is known.
 
-**Rollback.** The release migrations 0004, 0005, 0006 and 0007 are additive (new tables, new columns with defaults, indexes, one foreign key). Migration 0007 adds `handover_tokens` and `claim_messages.kind` (default `text`), so the previous image still reads and writes messages normally. The previous API image keeps working against the new schema, so the normal rollback is **redeploy the previous image tag**. Restore from the backup only if data was damaged. Do not run `alembic downgrade` in production: it drops the PIN and QR handover tables and their records.
+**Rollback.** The release migrations 0004, 0005, 0006, 0007, 0008 and 0009 are additive (new tables, new columns with defaults, indexes, one foreign key). Migration 0007 adds `handover_tokens` and `claim_messages.kind` (default `text`), so the previous image still reads and writes messages normally. Migration 0008 adds `lost_items` and `lost_item_messages` with their indexes, check/unique constraints and foreign keys; it does not touch existing tables, columns or rows, and does not remove the PIN tables. The previous API image keeps working against the new schema, so the normal rollback is **redeploy the previous image tag**. Restore from the backup only if data was damaged. Do not run `alembic downgrade` in production: it drops the PIN, QR handover and Lost Items tables and their records.
 
-**Rolling back the QR handover only.** The QR workflow needs no rollback of the schema. If it misbehaves, set `PICKUP_PIN_ENABLED=true` (the default) so students and staff keep the PIN path, and use the manual handover fallback (ID check and reason). Do not run migration 0008 (removal of the PIN tables) until the QR flow has run in production without incident for a full pickup cycle and you have approved it separately. Photos in Supabase Storage are not part of the database backup. Enable the Supabase project's own backup features if the plan has them, and note that deleting a photo row does not delete a backup of the database that referenced it.
+**Migration 0008 (Lost Items) upgrade and downgrade.** Upgrade from `0007` to `0008` only creates `lost_items` and `lost_item_messages`; legacy `item_reports` with `report_type = 'missing'` remain unchanged and are not backfilled. Downgrade from `0008` to `0007` drops `lost_item_messages` and `lost_items` (including their indexes and constraints), which deletes every lost-item report and message, so take a backup first. The downgrade does **not** delete Supabase Storage photo objects under `lost-items/`; purge any retained objects manually from the private bucket after a downgrade if they should not remain.
+
+**Migration 0009 (concurrency and search).** Adds `items.search_text` and `lost_items.search_text` (filled for existing rows during the upgrade), an index for the default catalog order, a partial unique index that allows one recovered lost report per found item, and the unlogged table `rate_limit_counters`. Check before upgrading; the upgrade stops without changing anything if this returns rows, because staff must decide which report is right:
+
+```sql
+SELECT matched_item_id, count(*) FROM lost_items WHERE status = 'recovered' AND matched_item_id IS NOT NULL GROUP BY matched_item_id HAVING count(*) > 1;
+```
+
+The indexes are built inside the migration transaction, which blocks writes to `items` and `lost_items` while it runs (seconds at campus size). The previous image keeps working on this schema, but items it creates or edits are not found by students' keywords until the new image saves them again. Downgrading to `0008` drops only what 0009 added.
+
+**Rolling back the QR handover only.** The QR workflow needs no rollback of the schema. If it misbehaves, set `PICKUP_PIN_ENABLED=true` (the default) so students and staff keep the PIN path, and use the manual handover fallback (ID check and reason). The legacy PIN tables are not removed by migration 0008; keep them until a separate, approved migration retires them. Photos in Supabase Storage are not part of the database backup. Enable the Supabase project's own backup features if the plan has them, and note that deleting a photo row does not delete a backup of the database that referenced it.
 
 ## 7. Staging deployment (prepared, not yet executed)
 
@@ -135,7 +148,7 @@ SOURCE_DATABASE_URL=... RESTORE_DATABASE_URL=.../campus_restore_scratch ops/back
    ```
 2. Create the staging database, Supabase project and bucket (section 3), Clerk test instance and Resend domain. Fill `backend/.env.production` with **staging** values and `ENVIRONMENT=staging`.
 3. `python -m app.preflight` runs automatically at container start and refuses an unsafe configuration.
-4. Migrate: `docker compose -f docker-compose.prod.yml --profile ops run --rm migrate` (direct database URL). Check `alembic current` shows `0007 (head)`.
+4. Migrate: `docker compose -f docker-compose.prod.yml --profile ops run --rm migrate` (direct database URL). Check `alembic current` shows `0009 (head)`.
 5. Start the API and web: `docker compose -f docker-compose.prod.yml up -d api web`. Wait for `/api/v1/health/ready`.
 6. Create the first administrator: `docker compose -f docker-compose.prod.yml run --rm api python -m app.cli create-admin --email <email> [--no-invite-email]`.
 7. Run `check-storage` (section 3), then the smoke checklist (section 9).
@@ -295,7 +308,7 @@ Run the whole rehearsal on **staging** before the release, and the same steps ag
    export DATABASE_URL="<direct URL of the rehearsal branch>"
    cd backend && alembic current && alembic upgrade head && alembic current && alembic check
    ```
-   Expect `0007 (head)` and "No new upgrade operations detected". Then point a staging API at that branch and run the smoke checklist (section 9). Do not run `alembic downgrade` on staging branches you want to keep: it drops the PIN tables.
+   Expect `0009 (head)` and "No new upgrade operations detected". Then point a staging API at that branch and run the smoke checklist (section 9). Do not run `alembic downgrade` on staging branches you want to keep: it drops the PIN, QR handover and Lost Items tables.
 8. **Clean up.** Delete the rehearsal branches and the scratch database (`DROP DATABASE campus_restore_scratch`), and remove local dump files you no longer need.
 9. **Record evidence:** date, person, Neon branch name, dump size, restore duration, revision before and after, result of the script. Attach it to the release sign-off. The release does not proceed without it.
 
@@ -309,4 +322,4 @@ The rollback path for the release itself is in section 6: redeploy the previous 
 2. **Verify** the QR flow on staging with the smoke checklist, then in production for real pickups. Staff send the QR; the PIN screens stay visible as a fallback.
 3. **Retire the PIN** when the QR flow is verified: set `PICKUP_PIN_ENABLED=false` and restart the API. The PIN endpoints answer 404 and the PIN screens disappear. Nothing is deleted. Setting it back to `true` restores the PIN path.
 4. **Approved claims at the switch-over** have no QR yet. An administrator sends one (claim page, conversation or Handover tab), or uses the manual fallback.
-5. **Remove the PIN code and tables (not part of this release).** Migration 0008 would drop `pickup_pins`, `pickup_pin_attempts`, `uq_claims_id_item` and the composite foreign key. It is destructive and needs its own approval, a database backup and a check of the row counts first. It is not in the repository yet.
+5. **Remove the PIN code and tables (not part of this release).** A future, separately approved migration (not `0008`, which adds the Lost Items tables) would drop `pickup_pins`, `pickup_pin_attempts`, `uq_claims_id_item` and the composite foreign key. It is destructive and needs its own approval, a database backup and a check of the row counts first. It is not in the repository yet.

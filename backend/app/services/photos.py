@@ -36,34 +36,47 @@ def _parent_filter(report_id: uuid.UUID | None, item_id: uuid.UUID | None):
     return ItemPhoto.report_id == report_id if report_id else ItemPhoto.item_id == item_id
 
 
+def upload(db: Session, prefix: str, parent_id: uuid.UUID, image: storage.ValidatedImage, uploaded: list[str]) -> str:
+    """Put the file in storage and return its key. Call it inside storage_compensation(), BEFORE locking the parent.
+
+    The upload is a network call that can take seconds. Ending the (read-only) transaction first gives the database
+    connection back and makes sure no row lock is held meanwhile, so slow storage cannot stall other requests. The
+    caller locks and re-checks the parent afterwards; if that fails, the block deletes the file again."""
+    db.commit()
+    key = storage.build_object_key(prefix, parent_id, image.extension)
+    storage.put_object(key, image)
+    uploaded.append(key)
+    return key
+
+
+def refuse_if_full(db: Session, *, report_id: uuid.UUID | None = None, item_id: uuid.UUID | None = None) -> None:
+    existing = db.scalar(select(func.count()).select_from(ItemPhoto).where(_parent_filter(report_id, item_id)))
+    if existing >= settings.MAX_PHOTOS_PER_PARENT:
+        raise conflict(f"At most {settings.MAX_PHOTOS_PER_PARENT} photos can be attached.")
+
+
 def add_photo(
     db: Session,
     image: storage.ValidatedImage,
-    uploaded: list[str],
+    key: str,
     *,
     report: ItemReport | None = None,
     item: Item | None = None,
     make_primary: bool | None = None,
 ) -> ItemPhoto:
-    """Upload to storage and stage the metadata row. The caller commits inside storage_compensation().
+    """Stage the metadata row for an uploaded file. The caller holds the parent's row lock (or has just created the
+    parent) and commits inside storage_compensation().
     make_primary=None: primary only if the parent has no primary photo yet."""
     if (report is None) == (item is None):
         raise ValueError("exactly one parent is required")
     report_id = report.id if report else None
     item_id = item.id if item else None
-    existing = db.scalar(select(func.count()).select_from(ItemPhoto).where(_parent_filter(report_id, item_id)))
-    if existing >= settings.MAX_PHOTOS_PER_PARENT:
-        raise conflict(f"At most {settings.MAX_PHOTOS_PER_PARENT} photos can be attached.")
-    prefix = "reports" if report else "items"
+    refuse_if_full(db, report_id=report_id, item_id=item_id)
 
     has_primary = db.scalar(select(ItemPhoto.id).where(_parent_filter(report_id, item_id), ItemPhoto.is_primary).limit(1))
     primary = (not has_primary) if make_primary is None else make_primary
     if primary and has_primary:
         db.execute(update(ItemPhoto).where(_parent_filter(report_id, item_id)).values(is_primary=False))
-
-    key = storage.build_object_key(prefix, report_id or item_id, image.extension)
-    storage.put_object(key, image)
-    uploaded.append(key)
 
     photo = ItemPhoto(
         report_id=report_id,
@@ -87,6 +100,16 @@ def photos_for(db: Session, *, report_id: uuid.UUID | None = None, item_id: uuid
             .order_by(ItemPhoto.is_primary.desc(), ItemPhoto.uploaded_at, ItemPhoto.id)
         )
     )
+
+
+def photos_for_reports(db: Session, report_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[ItemPhoto]]:
+    """Photos of several reports in one query, primary first."""
+    grouped: dict[uuid.UUID, list[ItemPhoto]] = {rid: [] for rid in report_ids}
+    if report_ids:
+        rows = select(ItemPhoto).where(ItemPhoto.report_id.in_(report_ids)).order_by(ItemPhoto.is_primary.desc(), ItemPhoto.uploaded_at, ItemPhoto.id)
+        for photo in db.scalars(rows):
+            grouped[photo.report_id].append(photo)
+    return grouped
 
 
 def _response_data(photo: ItemPhoto, hide_internal: bool) -> dict:

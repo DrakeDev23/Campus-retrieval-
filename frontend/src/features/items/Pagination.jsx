@@ -1,7 +1,7 @@
 import React from 'react';
 
 const buttonClass =
-  'px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white';
+  'touch-target px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white';
 
 export default function Pagination({ page, totalPages, onPageChange, disabled }) {
   if (totalPages <= 1) return null;

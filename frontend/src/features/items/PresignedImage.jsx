@@ -70,7 +70,7 @@ export default function PresignedImage({ itemId, photo, alt, className = '', loa
       <div className={`flex flex-col items-center justify-center gap-2 bg-slate-100 text-slate-500 ${className}`}>
         <span className="text-xs font-medium">Photo unavailable</span>
         {showRetry && (
-          <button type="button" onClick={retry} className="text-xs font-semibold text-blue-700 underline">
+          <button type="button" onClick={retry} className="touch-target px-3 text-xs font-semibold text-blue-700 underline">
             Retry
           </button>
         )}

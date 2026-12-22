@@ -5,12 +5,18 @@ import logging
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+# PostgreSQL gave up on this transaction because of another one; nothing was saved, so trying again is safe.
+_CONTENTION_SQLSTATES = {"40P01": "deadlock", "40001": "serialization failure", "55P03": "lock timeout"}
+_CONTENTION_MESSAGE = "Someone else changed this at the same moment, so nothing was saved. Refresh and try again."
+_BUSY_MESSAGE = "The service is busy right now. Try again in a few seconds."
 _UNEXPECTED_ERROR_MESSAGE = "An unexpected error occurred."
 
 _CODE_BY_STATUS = {
@@ -47,8 +53,15 @@ def _field_path(loc: tuple) -> str:
     return ".".join(parts)
 
 
+def _clean_validation_message(message: str) -> str:
+    return message.removeprefix("Value error, ")
+
+
 def validation_error_body(exc: RequestValidationError) -> dict:
-    fields = [{"field": _field_path(tuple(e.get("loc", ()))), "message": e.get("msg", "Invalid value.")} for e in exc.errors()]
+    fields = [
+        {"field": _field_path(tuple(e.get("loc", ()))), "message": _clean_validation_message(e.get("msg", "Invalid value."))}
+        for e in exc.errors()
+    ]
     if fields:
         first = fields[0]
         message = f"{first['field']}: {first['message']}" if first["field"] else first["message"]
@@ -77,6 +90,19 @@ def register_error_handlers(app: FastAPI) -> None:
     async def validation_exception_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse(status_code=422, content=validation_error_body(exc))
 
+    @app.exception_handler(PoolTimeoutError)
+    async def pool_timeout_handler(request: Request, _exc: PoolTimeoutError) -> JSONResponse:
+        logger.error("No free database connection for %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=503, content=error_body(503, _BUSY_MESSAGE), headers={"Retry-After": "5"})
+
+    @app.exception_handler(DBAPIError)
+    async def database_error_handler(request: Request, exc: DBAPIError) -> JSONResponse:
+        reason = _CONTENTION_SQLSTATES.get(getattr(exc.orig, "sqlstate", None) or "")
+        if reason is None:
+            return await unhandled_exception_handler(request, exc)
+        logger.warning("Transaction given up (%s) on %s %s", reason, request.method, request.url.path)
+        return JSONResponse(status_code=409, content=error_body(409, _CONTENTION_MESSAGE, {"reason": "try_again"}), headers={"Retry-After": "1"})
+
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
@@ -84,6 +110,5 @@ def register_error_handlers(app: FastAPI) -> None:
         origin = request.headers.get("origin")
         if origin and origin in {o.rstrip("/") for o in settings.BACKEND_CORS_ORIGINS}:
             response.headers["Access-Control-Allow-Origin"] = origin
-            response.headers["Access-Control-Allow-Credentials"] = "true"
             response.headers["Vary"] = "Origin"
         return response

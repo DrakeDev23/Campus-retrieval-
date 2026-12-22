@@ -7,13 +7,15 @@ import { ROLE } from '../../constants/enums';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
 import FormError from '../../components/ui/FormError';
-import { fieldClass, primaryButton } from '../../components/ui/styles';
+import { fieldClass, primaryButton, secondaryButton } from '../../components/ui/styles';
 import { MESSAGE_MAX } from './claimRules';
 import { safeStorage } from '../../utils/safeStorage';
 import { QrImage, useHandover } from './HandoverQrCard';
 import { formatTimestamp } from '../items/format';
 
 const POLL_MS = 10_000;
+/** The server returns at most this many messages per request (backend app/api/pagination.py). */
+const MESSAGE_WINDOW = 100;
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 const CLAIM_SOURCE = Object.freeze({
@@ -36,9 +38,29 @@ export default function ClaimMessagesThread({ claimId, closed = false, source = 
 
   const query = useQuery({
     queryKey: source.queryKey(claimId),
-    queryFn: ({ signal }) => source.list(claimId, { signal }),
+    queryFn: async ({ signal }) => {
+      const latest = await source.list(claimId, { signal });
+      if (latest.length < MESSAGE_WINDOW) return latest;
+      // Keep the earlier messages that were loaded before: each poll only brings the newest ones.
+      const known = new Set(latest.map((m) => m.id));
+      const loaded = queryClient.getQueryData(source.queryKey(claimId)) || [];
+      const cut = loaded.findIndex((m) => known.has(m.id));
+      return cut > 0 ? [...loaded.slice(0, cut), ...latest] : latest;
+    },
     refetchInterval: POLL_MS,
     refetchIntervalInBackground: false,
+  });
+
+  const [reachedStart, setReachedStart] = useState(false);
+  const earlier = useMutation({
+    mutationFn: (before) => source.list(claimId, { before }),
+    onSuccess: (older) => {
+      if (older.length < MESSAGE_WINDOW) setReachedStart(true);
+      queryClient.setQueryData(source.queryKey(claimId), (prev = []) => {
+        const known = new Set(prev.map((m) => m.id));
+        return [...older.filter((m) => !known.has(m.id)), ...prev];
+      });
+    },
   });
 
   const send = useMutation({
@@ -61,6 +83,7 @@ export default function ClaimMessagesThread({ claimId, closed = false, source = 
   }, [loadedAt, queryClient, source.marksNotificationsRead]);
 
   const count = query.data?.length ?? 0;
+  const newestId = query.data?.[count - 1]?.id;
   const lastOtherMessage = [...(query.data || [])].reverse().find((m) => m.sender_user_id !== user.id);
   const seenKey = `${source.seenPrefix}${claimId}`;
   
@@ -77,7 +100,7 @@ export default function ClaimMessagesThread({ claimId, closed = false, source = 
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+  }, [newestId]); // a new message, not older ones being added on top
 
   const submit = (event) => {
     event.preventDefault();
@@ -113,6 +136,14 @@ export default function ClaimMessagesThread({ claimId, closed = false, source = 
           tabIndex={0}
           className="max-h-96 overflow-y-auto space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
+          {count >= MESSAGE_WINDOW && !reachedStart && (
+            <li className="text-center">
+              <button type="button" className={secondaryButton} disabled={earlier.isPending} onClick={() => earlier.mutate(query.data[0].id)}>
+                {earlier.isPending ? 'Loading...' : 'Load earlier messages'}
+              </button>
+              <FormError error={earlier.error} />
+            </li>
+          )}
           {count === 0 && <li className="text-sm text-slate-500 p-2">No messages yet.</li>}
           {query.data.map((m) => {
             const mine = m.sender_user_id === user.id;

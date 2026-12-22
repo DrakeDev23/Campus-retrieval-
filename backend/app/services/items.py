@@ -110,25 +110,26 @@ def search(
         stmt = stmt.where(Item.item_status == ItemStatus.ACTIVE)
     if keyword:
         pattern = f"%{escape_like(keyword.lower())}%"
-        text_match = or_(
-            func.lower(Item.title).like(pattern, escape="\\"),
-            func.lower(func.coalesce(Item.description, "")).like(pattern, escape="\\"),
-            func.lower(func.coalesce(Item.location_found_or_lost, "")).like(pattern, escape="\\"),
-        )
-        if not admin:
-
-
-            text_match = and_(Item.is_sensitive.is_(False), text_match)
+        if admin:
+            text_match = or_(
+                func.lower(Item.title).like(pattern, escape="\\"),
+                func.lower(func.coalesce(Item.description, "")).like(pattern, escape="\\"),
+                func.lower(func.coalesce(Item.location_found_or_lost, "")).like(pattern, escape="\\"),
+            )
+        else:
+            # Students match the masked text they are shown. Matching the stored text would let partial queries
+            # recover a phone number or e-mail address digit by digit. NULL (no match) for sensitive items.
+            text_match = Item.search_text.like(pattern, escape="\\")
         stmt = stmt.where(or_(text_match, func.lower(Item.category).like(pattern, escape="\\")))
     if category:
         stmt = stmt.where(Item.category == category.lower())
     if location:
-        location_match = func.lower(func.coalesce(Item.location_found_or_lost, "")).like(f"%{escape_like(location.lower())}%", escape="\\")
+        pattern = f"%{escape_like(location.lower())}%"
+        location_match = func.lower(func.coalesce(Item.location_found_or_lost, "")).like(pattern, escape="\\")
         if not admin:
-            # Same rule as `keyword`: free text of sensitive items is never searchable by students,
-            # so partial queries cannot be used to recover digits that are masked in responses.
-            # The excluded rows are also left out of `total`, so counts reveal nothing.
-            location_match = and_(Item.is_sensitive.is_(False), location_match)
+            # Same rule as `keyword`: only text the student can read may match. The excluded rows are also left
+            # out of `total`, so counts reveal nothing.
+            location_match = and_(Item.search_text.like(pattern, escape="\\"), location_match)
         stmt = stmt.where(location_match)
     if found_from is not None:
         stmt = stmt.where(Item.found_date >= found_from)
@@ -138,8 +139,8 @@ def search(
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     order = _SORTS[sort]
     if sort == "title" and not admin:
-        # Ordering by the raw title would leak the masked digits of sensitive items.
-        order = (case((Item.is_sensitive.is_(True), func.lower(Item.category)), else_=func.lower(Item.title)).asc(),)
+        # Ordering by the raw title would leak masked digits. `search_text` starts with the masked title.
+        order = (case((Item.is_sensitive.is_(True), func.lower(Item.category)), else_=Item.search_text).asc(),)
     rows = list(db.scalars(stmt.order_by(*order, Item.id).offset((page - 1) * page_size).limit(page_size)))
     ids = [i.id for i in rows]
     primary = photos.primary_photos(db, [i.id for i in rows if not photos_hidden_for(viewer, i)])
@@ -296,9 +297,12 @@ def delete_item(db: Session, admin: User, item_id: uuid.UUID) -> None:
 
 
 def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None) -> ItemPhoto:
+    visible_item(db, admin, item_id)
+    photos.refuse_if_full(db, item_id=item_id)
     with photos.storage_compensation() as uploaded:
+        key = photos.upload(db, "items", item_id, image, uploaded)
         item = visible_item(db, admin, item_id, lock=True)
-        photo = photos.add_photo(db, image, uploaded, item=item, make_primary=make_primary)
+        photo = photos.add_photo(db, image, key, item=item, make_primary=make_primary)
         db.commit()
     return photo
 

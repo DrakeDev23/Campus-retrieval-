@@ -12,16 +12,19 @@ export default function LostItemPhoto({ photo, alt, className = '', onExpired })
   }
   return (
     <img
+      key={retried ? 'retry' : 'first'}
       src={photo.presigned_url}
       alt={alt}
       loading="lazy"
       className={`bg-slate-100 object-cover ${className}`}
       onError={() => {
-        setFailedUrl(photo.presigned_url);
-        if (!retried && onExpired) {
-          setRetried(true);
-          onExpired();
+        if (retried) {
+          setFailedUrl(photo.presigned_url);
+          return;
         }
+        // The server may answer with the same URL while it is still valid, so also load this one once more (new key).
+        setRetried(true);
+        onExpired?.();
       }}
     />
   );

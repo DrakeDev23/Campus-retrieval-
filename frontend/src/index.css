@@ -13,9 +13,9 @@
   --status-type-border: #d1d5db;
   --status-type-fg: #4b5563;
 
-  --status-pending: #eab308;        
-  --status-approved: #22c55e;       
-  --status-rejected: #ef4444;       
+  --status-pending: #a16207; /* these three: at least 4.5:1 on white */
+  --status-approved: #15803d;
+  --status-rejected: #b91c1c;
   --status-withdrawn: #6b7280;      
 
   --action-solid-bg: #111827;
@@ -265,6 +265,86 @@
 .action-danger-link:focus-visible {
   outline: 2px solid var(--action-danger, #b91c1c);
   outline-offset: 2px;
+}
+
+/* viewport-fit=cover draws under the notch in landscape; keep content out of it. */
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Names, titles and messages can hold one very long word or link; break it instead of widening the page. "anywhere"
+   (not break-word) also lets flex and grid children shrink. Labels of controls keep whole words. */
+main :is(h1, h2, h3, p, dd, blockquote, li, td) {
+  overflow-wrap: anywhere;
+}
+
+main :is(button, label, .status-badge, a[class*='inline-flex']) {
+  overflow-wrap: normal;
+}
+
+/* Small buttons keep their desktop look and get a finger-sized target below the sidebar breakpoint. */
+@media (max-width: 1023.98px) {
+  .action-solid-dark,
+  .action-outline-neutral,
+  .touch-target {
+    min-height: 2.75rem;
+  }
+}
+
+/* iOS zooms the page into any field with text below 16px. */
+@media (max-width: 639.98px) {
+  input:not([type='checkbox'], [type='radio'], [type='file']),
+  select,
+  textarea {
+    font-size: 1rem !important;
+  }
+
+  /* Wide tables become one card per row; each cell shows its column name from data-label. */
+  .stacked-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .stacked-table,
+  .stacked-table tbody,
+  .stacked-table tr {
+    display: block;
+  }
+
+  .stacked-table tr {
+    padding: 0.75rem 0;
+  }
+
+  .stacked-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.375rem 1rem;
+    text-align: right;
+  }
+
+  .stacked-table td:first-child {
+    display: block;
+    text-align: left;
+  }
+
+  .stacked-table td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #64748b;
+  }
+
+  .stacked-table td:last-child > * {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 @media print {

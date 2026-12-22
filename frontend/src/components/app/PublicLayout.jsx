@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import Footer from '../landingPage/Footer';
 import ScrollToTop from '../layout/ScrollToTop';
 import { SESSION_STATUS, useCurrentUser } from '../../auth/CurrentUserProvider';
 import { ROUTES } from '../../routes/paths';
 import BrandLink from './BrandLink';
+import SignOutConfirmDialog from './SignOutConfirmDialog';
 
 const linkClass = ({ isActive }) =>
   [
@@ -14,6 +15,7 @@ const linkClass = ({ isActive }) =>
 
 export default function PublicLayout() {
   const { status, signOut } = useCurrentUser();
+  const [signOutOpen, setSignOutOpen] = useState(false);
   const signedIn = status === SESSION_STATUS.READY;
 
   return (
@@ -36,7 +38,7 @@ export default function PublicLayout() {
                 <Link to={ROUTES.appHome} className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">
                   My dashboard
                 </Link>
-                <button type="button" onClick={signOut} className="px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700">
+                <button type="button" onClick={() => setSignOutOpen(true)} className="px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700">
                   Sign out
                 </button>
               </>
@@ -52,6 +54,7 @@ export default function PublicLayout() {
         <Outlet />
       </main>
       <Footer />
+      <SignOutConfirmDialog open={signOutOpen} onConfirm={signOut} onCancel={() => setSignOutOpen(false)} />
     </div>
   );
 }

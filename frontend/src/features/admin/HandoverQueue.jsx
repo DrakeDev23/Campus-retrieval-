@@ -49,7 +49,7 @@ export default function HandoverQueue() {
         </Notice>
       )}
       {query.isPending ? (
-        <LoadingState label="Loading items awaiting pickup..." />
+        <LoadingState label="Loading items awaiting pickup..." variant="rows" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.data.items.length === 0 ? (

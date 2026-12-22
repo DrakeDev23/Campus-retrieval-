@@ -32,7 +32,7 @@ describe('lost-item entry points', () => {
     expect(screen.getByRole('link', { name: 'Report a lost item' })).toHaveAttribute('href', '/lost-items/new');
   });
 
-  it('points the home quick action and banner at the Lost Items form', () => {
+  it('points the home quick action at the Lost Items and Found Item forms without duplicating them in the banner', () => {
     renderWithProviders(
       <>
         <QuickActions />
@@ -40,8 +40,9 @@ describe('lost-item entry points', () => {
       </>,
     );
     expect(screen.getByRole('link', { name: /report lost item/i })).toHaveAttribute('href', '/lost-items/new');
-    expect(screen.getByRole('link', { name: /report lost$/i })).toHaveAttribute('href', '/lost-items/new');
     expect(screen.getByRole('link', { name: /report found item/i })).toHaveAttribute('href', '/reports/new?type=found');
+    expect(screen.queryByRole('link', { name: /^report lost$/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^report found$/i })).toBeNull();
   });
 
   it('has Lost items navigation for students and administrators', () => {

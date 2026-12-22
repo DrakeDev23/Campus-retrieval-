@@ -218,7 +218,7 @@ def test_photos_of_a_decided_report_cannot_be_deleted_here(client, h, supabase, 
 def test_cancelled_report_keeps_its_photos(client, h, supabase):
     report, first, second = _report_with_two_photos(client, h)
     assert client.patch(f"/api/v1/reports/{report['id']}/cancel", headers=h["alice"]).status_code == 200
-    assert client.delete(f"/api/v1/reports/{report['id']}/photos/{second['id']}", headers=h["alice"]).status_code == 409
+    assert client.delete(f"/api/v1/reports/{report['id']}/photos/{second['id']}", headers=h["alice"]).status_code == 404
     assert second["s3_object_key"] in supabase.objects
 
 

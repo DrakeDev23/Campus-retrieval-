@@ -8,7 +8,7 @@ import { ROUTES, lostItemPath } from '../../routes/paths';
 import FormError from '../../components/ui/FormError';
 import Notice from '../../components/ui/Notice';
 import PhotoPicker from '../../components/ui/PhotoPicker';
-import { fieldErrorsFrom } from '../../components/ui/formErrors';
+import { DUPLICATE_FLASH, duplicateOf, fieldErrorsFrom } from '../../components/ui/formErrors';
 import { cardPadded, linkClass, primaryButton, secondaryButton } from '../../components/ui/styles';
 import LostItemFields from './LostItemFields';
 import { emptyLostItem, validateLostItem } from './lostItemForm';
@@ -35,7 +35,12 @@ export default function LostItemFormPage() {
       await invalidateKeys(queryClient, queryKeys.lostItems.all);
       navigate(lostItemPath(report.id), { state: { flash: 'Lost item reported. Other students and campus staff can now see it, and you can follow its status here.' } });
     },
-    onError: (error) => setErrors(fieldErrorsFrom(error)),
+    onError: async (error) => {
+      const existing = duplicateOf(error);
+      if (!existing) return setErrors(fieldErrorsFrom(error));
+      await invalidateKeys(queryClient, queryKeys.lostItems.all);
+      return navigate(lostItemPath(existing), { state: { flash: DUPLICATE_FLASH } });
+    },
   });
 
   const update = (patch) => {

@@ -19,6 +19,7 @@ from app.schemas.administrators import (
 from app.services import administrators
 
 router = APIRouter(prefix="/admin/administrators", tags=["Administrators"])
+_admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
 
 
 @router.get("", response_model=AdministratorList)
@@ -40,13 +41,13 @@ def add_administrator(body: AdministratorInvite, response: Response, admin: User
     return result
 
 
-@router.delete("/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_admin_limit])
 def revoke_invitation(invitation_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     administrators.revoke_invitation(db, admin, invitation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.patch("/{user_id}", response_model=AdministratorResponse)
+@router.patch("/{user_id}", response_model=AdministratorResponse, dependencies=[_admin_limit])
 def change_administrator(user_id: uuid.UUID, body: AdministratorAction, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """`deactivate`, `reactivate` or `demote` (to student). 409 if it would leave no active administrator."""
     return administrators.act(db, admin, user_id, body)

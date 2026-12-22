@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useCallback, useId, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getReport, listReports, reviewReport } from '../../api/services/reportsService';
@@ -34,6 +34,11 @@ export default function ReportReviewQueue() {
     placeholderData: keepPreviousData,
   });
 
+  // Below lg the panel opens under the list, usually off-screen: bring it into view.
+  const showPanel = useCallback((el) => {
+    if (el && window.matchMedia?.('(max-width: 1023.98px)').matches) el.scrollIntoView?.({ block: 'start' });
+  }, []);
+
   const onReviewed = (report) => {
     setSelectedId(null);
     setResult(report);
@@ -43,7 +48,7 @@ export default function ReportReviewQueue() {
     <div className="space-y-4">
       {result && <ReviewResult report={result} onDismiss={() => setResult(null)} />}
       {query.isPending ? (
-        <LoadingState label="Loading pending reports..." />
+        <LoadingState label="Loading pending reports..." variant="rows" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.data.items.length === 0 ? (
@@ -66,7 +71,7 @@ export default function ReportReviewQueue() {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-900">{report.title}</span>
+                      <span className="min-w-0 text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{report.title}</span>
                       <ReportTypeBadge type={report.report_type} />
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
@@ -85,7 +90,9 @@ export default function ReportReviewQueue() {
             />
           </div>
           {selectedId ? (
-            <ReviewPanel key={selectedId} reportId={selectedId} onReviewed={onReviewed} />
+            <div ref={showPanel} className="scroll-mt-20">
+              <ReviewPanel key={selectedId} reportId={selectedId} onReviewed={onReviewed} />
+            </div>
           ) : (
             <div className={`${cardPadded} text-sm text-slate-500`}>Select a report to review it.</div>
           )}

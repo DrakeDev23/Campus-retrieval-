@@ -55,16 +55,17 @@ def list_conversations(db: Session, viewer: User, *, page: int = 1, page_size: i
     """Returns (conversations on this page, number of conversations, unread messages across all of them).
     Unread conversations come first, then the most recent activity."""
     threads = _threads_stmt(viewer).subquery()
-    stmt = select(threads)
+    # The totals are window functions over the same rows, so the thread aggregation runs once. This is polled by every
+    # open tab. Threads without unread messages add 0 to the sum, so filtering them out does not change it.
+    stmt = select(threads, func.count().over().label("total"), func.sum(threads.c.unread).over().label("unread_total"))
     if unread_only:
         stmt = stmt.where(threads.c.unread > 0)
-    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    unread_total = db.scalar(select(func.coalesce(func.sum(threads.c.unread), 0)).select_from(threads)) or 0
-    rows = db.execute(
-        stmt.order_by((threads.c.unread > 0).desc(), threads.c.last_at.desc(), threads.c.claim_id).offset((page - 1) * page_size).limit(page_size)
-    ).all()
+    ordered = stmt.order_by((threads.c.unread > 0).desc(), threads.c.last_at.desc(), threads.c.claim_id)
+    rows = db.execute(ordered.offset((page - 1) * page_size).limit(page_size)).all()
     if not rows:
-        return [], total, int(unread_total)
+        first = db.execute(ordered.limit(1)).first() if page > 1 else None  # past the last page: the totals still count
+        return ([], first.total, int(first.unread_total)) if first else ([], 0, 0)
+    total, unread_total = rows[0].total, rows[0].unread_total
 
     claim_ids = [r.claim_id for r in rows]
     newest = (
