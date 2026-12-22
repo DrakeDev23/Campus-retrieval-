@@ -5,6 +5,7 @@ import { listMyClaims } from '../../api/services/usersService';
 import { queryKeys } from '../../api/queryKeys';
 import { ROUTES, claimDetailPath } from '../../routes/paths';
 import { CLAIM_STATUS } from '../../constants/enums';
+import { useNotifications } from '../../hooks/useNotifications';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
 import StatusListRow from '../../components/ui/StatusListRow';
@@ -80,7 +81,17 @@ function SummaryNote({ pendingCount }) {
   );
 }
 
+function UnreadBadge({ count }) {
+  if (!count) return null;
+  return (
+    <span className="inline-flex items-center rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white">
+      {count} new {count === 1 ? 'message' : 'messages'}
+    </span>
+  );
+}
+
 function Body({ query }) {
+  const { unreadByClaim } = useNotifications();
   if (query.isPending) return <LoadingState label="Loading your claims..." />;
   if (query.isError) return <ErrorState error={query.error} onRetry={query.refetch} />;
 
@@ -113,6 +124,7 @@ function Body({ query }) {
                 titleTo={claimDetailPath(claim.id)}
                 date={`Submitted ${formatTimestamp(claim.submitted_at)}`}
                 help={CLAIM_STATUS_HELP[claim.claim_status]}
+                badges={unreadByClaim[claim.id] ? <UnreadBadge count={unreadByClaim[claim.id]} /> : null}
               />
             ))}
           </ul>
@@ -129,6 +141,7 @@ function Body({ query }) {
               titleTo={claimDetailPath(claim.id)}
               date={`Submitted ${formatTimestamp(claim.submitted_at)}`}
               help={CLAIM_STATUS_HELP[claim.claim_status]}
+              badges={unreadByClaim[claim.id] ? <UnreadBadge count={unreadByClaim[claim.id]} /> : null}
             />
           ))}
         </ul>

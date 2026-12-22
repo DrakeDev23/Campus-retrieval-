@@ -21,7 +21,7 @@ import ItemStatusBadge from '../items/ItemStatusBadge';
 import { formatCalendarDate, formatTimestamp } from '../items/format';
 
 const invalidateAfterReview = (queryClient) =>
-  invalidateKeys(queryClient, queryKeys.claims.all, queryKeys.items.all, queryKeys.users.all, queryKeys.qr.all);
+  invalidateKeys(queryClient, queryKeys.claims.all, queryKeys.items.all, queryKeys.users.all, queryKeys.handover.all);
 
 export default function AdminItemClaimsPage() {
   const { itemId } = useParams();

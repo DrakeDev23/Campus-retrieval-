@@ -60,6 +60,9 @@ export default defineConfig(({ command, mode }) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
+            // The QR camera scanner is loaded on demand (ScanHandover). Keep its libraries out of the shared `vendor`
+            // chunk, which every page loads, so only administrators who open the camera download them.
+            if (/node_modules\/(@yudiel|barcode-detector|zxing-wasm|webrtc-adapter)\//.test(id)) return 'vendor-scanner';
             if (id.includes('@clerk')) return 'vendor-clerk';
             if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return 'vendor-react';
             if (id.includes('@tanstack')) return 'vendor-query';

@@ -30,3 +30,18 @@ describe('ErrorState', () => {
     expect(screen.getByText('Connection problem')).toBeInTheDocument();
   });
 });
+
+describe('describeError for 503', () => {
+  it('shows the server explanation, e.g. photo storage not set up', async () => {
+    const { describeError } = await import('./ErrorState.jsx');
+    const { ApiError } = await import('../../api/errors');
+    const described = describeError(new ApiError({ status: 503, message: 'Photo storage is not set up on this server. Submit without a photo.' }));
+    expect(described.message).toMatch(/not set up/);
+  });
+
+  it('falls back to readable copy when the 503 has no message (proxy page)', async () => {
+    const { describeError } = await import('./ErrorState.jsx');
+    const { ApiError } = await import('../../api/errors');
+    expect(describeError(new ApiError({ status: 503 })).message).toMatch(/not available right now/);
+  });
+});

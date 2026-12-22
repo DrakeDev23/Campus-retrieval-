@@ -36,8 +36,12 @@ test('approval rejects the competing claim, keeps staff notes private, and hando
   await page.goto('/admin?tab=handover');
   const card = page.getByRole('listitem').filter({ hasText: 'Blue Hydro Flask' });
   await expect(card).toContainText('Pickup reference');
-  await card.getByRole('button', { name: 'Confirm handover' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Item handed over' }).click();
+  await card.getByRole('button', { name: 'Manual handover (no QR)' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Item handed over' })).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: /physical student ID/ }).check();
+  await dialog.getByLabel(/Reason for manual handover/).fill('Student phone battery is dead');
+  await dialog.getByRole('button', { name: 'Item handed over' }).click();
   await expect(page.getByText(/Handover of .* confirmed/)).toBeVisible();
 
   expect((await aliceApi.get(`claims/${alice.id}`)).body.claim_status).toBe('closed');

@@ -19,11 +19,20 @@ import ItemSearchPage from './features/items/ItemSearchPage';
 import ItemDetailPage from './features/items/ItemDetailPage';
 import ClaimItemPage from './features/claims/ClaimItemPage';
 import ClaimDetailPage from './features/claims/ClaimDetailPage';
+import ClaimChatPage from './features/messages/ClaimChatPage';
+import MessagesPage from './features/messages/MessagesPage';
+import SettingsPage from './features/settings/SettingsPage';
 import ReportFormPage from './features/reports/ReportFormPage';
 import ReportDetailPage from './features/reports/ReportDetailPage';
+import MyReportsPage from './features/reports/MyReportsPage';
 import ItemCreatePage from './features/admin/ItemCreatePage';
 import AdminItemPage from './features/admin/AdminItemPage';
 import AdminItemClaimsPage from './features/admin/AdminItemClaimsPage';
+import LostItemsPage from './features/lostItems/LostItemsPage';
+import LostItemFormPage from './features/lostItems/LostItemFormPage';
+import LostItemDetailPage from './features/lostItems/LostItemDetailPage';
+import AdminLostItemsPage from './features/lostItems/AdminLostItemsPage';
+import AdminLostItemPage from './features/lostItems/AdminLostItemPage';
 
 export default function App() {
   return (
@@ -40,13 +49,22 @@ export default function App() {
           <Route path={ROUTES.itemDetail} element={<ItemDetailPage />} />
           <Route path={ROUTES.reportNew} element={<ReportFormPage />} />
           <Route path={ROUTES.reportDetail} element={<ReportDetailPage />} />
+          <Route path={ROUTES.lostItemDetail} element={<LostItemDetailPage />} />
           <Route path={ROUTES.claimDetail} element={<ClaimDetailPage />} />
+          <Route path={ROUTES.messages} element={<MessagesPage />} />
+          <Route path={ROUTES.messageThread} element={<ClaimChatPage />} />
+          <Route path={ROUTES.settings} element={<SettingsPage />} />
           <Route element={<RequireRole roles={[ROLE.STUDENT]} />}>
             <Route path={ROUTES.studentHome} element={<StudentHomePage />} />
+            <Route path={ROUTES.lostItems} element={<LostItemsPage />} />
+            <Route path={ROUTES.lostItemNew} element={<LostItemFormPage />} />
+            <Route path={ROUTES.myReports} element={<MyReportsPage />} />
             <Route path={ROUTES.claimItem} element={<ClaimItemPage />} />
           </Route>
           <Route element={<RequireRole roles={[ROLE.ADMINISTRATOR]} />}>
             <Route path={ROUTES.adminHome} element={<AdminHomePage />} />
+            <Route path={ROUTES.adminLostItems} element={<AdminLostItemsPage />} />
+            <Route path={ROUTES.adminLostItem} element={<AdminLostItemPage />} />
             <Route path={ROUTES.adminItemNew} element={<ItemCreatePage />} />
             <Route path={ROUTES.adminAdministrators} element={<AdministratorsPage />} />
             <Route path={ROUTES.adminItem} element={<AdminItemPage />} />

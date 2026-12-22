@@ -24,6 +24,8 @@ class ItemSummary(ORMModel):
     primary_photo: PrimaryPhoto | None = None
     is_sensitive: bool = False
     """True for ID, wallet and document items. Students get no photos and masked text for these."""
+    is_own_report: bool = False
+    """Students only: true when the viewer is the student who reported this found item. They cannot claim it."""
 
 
 class ItemAdminSummary(ItemSummary):
@@ -72,6 +74,8 @@ class ItemUpdate(RequestModel):
 class ItemStatusUpdate(RequestModel):
     item_status: ItemStatus
     note: CleanText(1, 2000) | None = None
+    # Manual handover (claimed -> resolved) only: the administrator confirms the student's physical ID was checked.
+    id_verified: bool = False
 
 
 ItemSort = Literal["-updated_at", "updated_at", "-created_at", "created_at", "title"]

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ClerkProvider, useAuth } from '@clerk/clerk-react';
+import { ClerkProvider, useAuth, useUser } from '@clerk/clerk-react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api';
 import { env } from '../config/env';
@@ -8,17 +8,38 @@ import { ROUTES } from '../routes/paths';
 
 function ClerkBridge({ children }) {
   const { isLoaded, isSignedIn, getToken, signOut } = useAuth();
+  const { user } = useUser();
 
   apiClient.setTokenGetter(() => getToken());
 
+  // Clerk stores the photo and serves it from img.clerk.com (already allowed by the Content-Security-Policy).
+  // `hasImage` is false for Clerk's generated placeholder, which we replace with our own default silhouette.
+  const photoUrl = user?.hasImage ? user.imageUrl : null;
   const value = useMemo(
     () => ({
       mode: IDENTITY_MODE.CLERK,
       isLoaded,
       isSignedIn: Boolean(isSignedIn),
       signOut: (options) => signOut({ redirectUrl: ROUTES.home, ...options }),
+      profilePhoto: {
+        url: photoUrl,
+        canChange: Boolean(user),
+        upload: async (file) => {
+          await user.setProfileImage({ file });
+          await user.reload();
+        },
+        remove: async () => {
+          await user.setProfileImage({ file: null });
+          await user.reload();
+        },
+      },
+      accountSecurity: {
+        canChangePassword: Boolean(user?.passwordEnabled),
+        changePassword: ({ currentPassword, newPassword, signOutOfOtherSessions }) =>
+          user.updatePassword({ currentPassword, newPassword, signOutOfOtherSessions }),
+      },
     }),
-    [isLoaded, isSignedIn, signOut],
+    [isLoaded, isSignedIn, signOut, user, photoUrl],
   );
 
   return <IdentityContext.Provider value={value}>{children}</IdentityContext.Provider>;

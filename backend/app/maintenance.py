@@ -27,6 +27,7 @@ from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import service_role_key_problem, settings
+from app.core.logging_config import quiet_http_client_logs
 from app.core.database import SessionLocal
 from app.models.enums import ItemStatus, PinAttemptOutcome
 from app.models.item import Item
@@ -83,9 +84,20 @@ _TEST_PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADU
 def check_storage() -> list[tuple[str, bool, str]]:
     """Verify the configured Supabase bucket end to end, using one temporary object that is always removed.
 
+    Always tests Supabase Storage, whatever STORAGE_BACKEND says, so the keys can be checked before the app is switched
+    to Supabase. It only calls the supabase_* storage functions and never writes to LOCAL_STORAGE_DIR.
+
     Checks: the bucket exists and is not public; upload works with the service role key; a signed URL returns the
     exact bytes; the same object is NOT readable without a signature (neither at the object URL nor at the public
-    URL); delete works and the signed URL stops working. Returns (check, passed, detail) rows. Never prints keys."""
+    URL); delete works and the object is really gone. Returns (check, passed, detail) rows.
+
+    Deletion is proven with a FRESH signed URL requested after the delete: Supabase must refuse to sign a missing
+    object, and if it still signs one, that new URL must not serve it. The URL signed before the delete is not used
+    for this, because Supabase's CDN may keep answering it from cache for a few minutes.
+
+    Never prints or logs keys, tokens or signed URLs: HTTP client request logs are quieted and redacted, and every
+    detail below is a status code or an exception class name."""
+    quiet_http_client_logs()
     results: list[tuple[str, bool, str]] = []
 
     def record(name: str, passed: bool, detail: str = "") -> bool:
@@ -110,10 +122,10 @@ def check_storage() -> list[tuple[str, bool, str]]:
             "bucket is private", info.json().get("public") is False, f"public={info.json().get('public')}"
         ):
             return results
-        storage.put_object(key, image)
+        storage.supabase_put_object(key, image)
         uploaded = True
         record("upload with service role key", True)
-        url = storage.presigned_get_url(key)
+        url = storage.supabase_presigned_get_url(key)
         with storage.anonymous_client() as anonymous:
             signed = anonymous.get(url)
             record("signed URL returns the uploaded bytes", signed.status_code == 200 and signed.content == _TEST_PNG, f"HTTP {signed.status_code}")
@@ -121,16 +133,38 @@ def check_storage() -> list[tuple[str, bool, str]]:
             record("object URL without a signature is refused", direct.status_code != 200, f"HTTP {direct.status_code}")
             public = anonymous.get(f"{base}/object/public/{bucket}/{key}")
             record("public URL is refused", public.status_code != 200, f"HTTP {public.status_code}")
-            storage.delete_object_strict(key)
-            uploaded = False
-            gone = anonymous.get(url)
-            record("deleted object is no longer served", gone.status_code != 200, f"HTTP {gone.status_code}")
+            storage.supabase_delete_object_strict(key)
+            gone, detail = _confirm_deleted(bucket, key, anonymous)
+            record("deleted object is no longer served", gone, detail)
+            if gone:
+                uploaded = False  # only now; otherwise the cleanup below tries the delete once more
     except (storage.StorageUnavailable, httpx.HTTPError, ValueError) as exc:
         record("storage reachable", False, type(exc).__name__)
     finally:
-        if uploaded:
-            storage.delete_object(key)
+        if uploaded:  # best effort, Supabase only: a failed check must not leave its test object behind
+            try:
+                storage.supabase_delete_object_strict(key)
+            except storage.StorageUnavailable:
+                logger.error("check-storage could not remove its test object %s; delete it in the Supabase dashboard", key)
     return results
+
+
+def _confirm_deleted(bucket: str, key: str, anonymous: httpx.Client) -> tuple[bool, str]:
+    """(object is gone, detail). Asks Supabase for a NEW signed URL for the deleted key: a refusal proves the object
+    no longer exists. If Supabase signs it anyway, the new URL (never cached, it did not exist before) must not
+    return the object. The detail contains status codes only, never the URL."""
+    fresh = storage.get_client().post(f"/object/sign/{bucket}/{key}", json={"expiresIn": 60})
+    if fresh.status_code != 200:
+        return True, f"fresh signed URL refused: HTTP {fresh.status_code}"
+    try:
+        signed_path = fresh.json()["signedURL"]
+    except (ValueError, KeyError, TypeError):
+        return False, "fresh signed URL: unexpected response from Supabase"
+    absolute = signed_path if signed_path.startswith("https://") else f"{storage.storage_base_url()}{signed_path}"
+    served = anonymous.get(absolute)
+    if served.status_code == 200:
+        return False, "object still exists: a fresh signed URL returned HTTP 200"
+    return True, f"fresh signed URL returned HTTP {served.status_code}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -144,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    quiet_http_client_logs()  # every command: no per-request URLs (signed tokens) from httpx on the console
     if args.command == "check-storage":
         results = check_storage()
         for name, passed, detail in results:

@@ -19,7 +19,7 @@ test('student searches, opens an item, submits and withdraws a claim', async ({ 
   await expect(page.getByRole('link', { name: /Blue Hydro Flask/ })).toHaveCount(0);
 
   await page.getByRole('link', { name: /Black Smartphone/ }).click();
-  await page.getByRole('link', { name: 'Claim this item' }).click();
+  await page.getByRole('link', { name: 'Claim Item' }).click();
   await page.getByLabel(/Why is this yours/).fill('It has my initials scratched under the case.');
   await page.getByRole('button', { name: 'Submit claim' }).click();
   await expect(page).toHaveURL(/\/claims\/[0-9a-f-]{36}/);
@@ -59,7 +59,8 @@ test('ID and wallet items: no photos and masked numbers for students, full view 
   const page = await signedIn(ALICE);
   await page.goto(`/browse-found-items/${item.id}`);
   await expect(page.getByRole('note')).toContainText('Privacy Shield');
-  await expect(page.getByRole('img')).toHaveCount(0);
+  // Only the page content: the sidebar always shows the signed-in student's own avatar, which is not an item photo.
+  await expect(page.getByRole('main').getByRole('img')).toHaveCount(0);
   await expect(page.getByText('2024009999')).toHaveCount(0);
 });
 
@@ -83,7 +84,7 @@ test('students cannot use the admin portal or admin APIs, or read other students
 
 test('student deletes their account and is signed out', async ({ signedIn }) => {
   const page = await signedIn(ALICE);
-  await page.goto('/dashboard');
+  await page.goto('/settings');
   await page.getByRole('button', { name: 'Delete my account' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click();
   await expect(page).toHaveURL(/\/login/);

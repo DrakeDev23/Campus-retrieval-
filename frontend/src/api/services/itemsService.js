@@ -33,8 +33,16 @@ export function updateItem(itemId, fields) {
   return apiClient.patch(itemPath(itemId), { json: fields });
 }
 
-export function updateItemStatus(itemId, { itemStatus, note }) {
-  return apiClient.patch(`${itemPath(itemId)}/status`, { json: { item_status: itemStatus, ...(note ? { note } : {}) } });
+/** `idVerified` is required by the server for a manual handover (resolved): staff confirm they checked the student's physical ID. */
+/** Administrator only. Refused (409, reason `open_claims`) while a claim on the item is pending or approved. */
+export function deleteItem(itemId) {
+  return apiClient.delete(itemPath(itemId));
+}
+
+export function updateItemStatus(itemId, { itemStatus, note, idVerified }) {
+  return apiClient.patch(`${itemPath(itemId)}/status`, {
+    json: { item_status: itemStatus, ...(note ? { note } : {}), ...(idVerified ? { id_verified: true } : {}) },
+  });
 }
 
 export async function listItemPhotos(itemId, { signal } = {}) {

@@ -3,7 +3,7 @@
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_admin
@@ -83,6 +83,12 @@ def get_item(item_id: uuid.UUID, user: User = Depends(get_current_user), db: Ses
 @router.patch("/items/{item_id}", response_model=ItemAdminDetail)
 def update_item(item_id: uuid.UUID, body: ItemUpdate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     return items.to_detail(db, items.update(db, admin, item_id, body), admin)
+
+
+@router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_item(item_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    items.delete_item(db, admin, item_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/items/{item_id}/status", response_model=ItemAdminDetail)

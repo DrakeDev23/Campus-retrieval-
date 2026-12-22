@@ -81,7 +81,12 @@ export default function ItemPhotoManager({ itemId, title }) {
                     Make primary
                   </button>
                 )}
-                <button type="button" onClick={() => setDeleting(photo)} className="text-rose-700 hover:text-rose-800 underline">
+                <button
+                  type="button"
+                  onClick={() => setDeleting(photo)}
+                  aria-label={`Delete photo ${i + 1}`}
+                  className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-rose-700 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                >
                   Delete
                 </button>
               </div>

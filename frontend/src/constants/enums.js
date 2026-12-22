@@ -18,6 +18,27 @@ export const REPORT_STATUS = freeze({
   CANCELLED: 'cancelled',
 });
 
+export const LOST_ITEM_STATUS = freeze({
+  OPEN: 'open',
+  POTENTIAL_MATCH: 'potential_match',
+  RECOVERED: 'recovered',
+  CLOSED: 'closed',
+});
+
+export const LOST_ITEM_STATUS_LABEL = freeze({
+  [LOST_ITEM_STATUS.OPEN]: 'Open',
+  [LOST_ITEM_STATUS.POTENTIAL_MATCH]: 'Potential match',
+  [LOST_ITEM_STATUS.RECOVERED]: 'Recovered',
+  [LOST_ITEM_STATUS.CLOSED]: 'Closed',
+});
+
+export const LOST_ITEM_STATUS_HELP = freeze({
+  [LOST_ITEM_STATUS.OPEN]: 'Not recovered yet. Other students can see this report and help.',
+  [LOST_ITEM_STATUS.POTENTIAL_MATCH]: 'Staff found an item that might be yours. They will contact you to verify ownership.',
+  [LOST_ITEM_STATUS.RECOVERED]: 'Staff verified ownership and the item was returned to you.',
+  [LOST_ITEM_STATUS.CLOSED]: 'This report is no longer active.',
+});
+
 export const ITEM_STATUS = freeze({
   ACTIVE: 'active',
   CLAIMED: 'claimed',

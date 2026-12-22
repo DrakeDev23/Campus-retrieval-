@@ -3,6 +3,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_QR_SECRET = "dev-only-change-me"
@@ -69,6 +70,20 @@ class Settings(BaseSettings):
     # Photo storage: one PRIVATE Supabase Storage bucket, reached only by this backend. The service role key
     # bypasses Row Level Security and has full access to the project's storage, so it must stay on the server:
     # never in the frontend, never in a VITE_* variable, never in logs.
+    # "supabase" (default, required in staging and production) or "local": development only, photos are kept on disk
+    # under LOCAL_STORAGE_DIR and served by this backend through short-lived signed links, like Supabase signed URLs.
+    STORAGE_BACKEND: str = "supabase"
+    LOCAL_STORAGE_DIR: str = "local-storage"
+
+    @field_validator("STORAGE_BACKEND")
+    @classmethod
+    def _known_storage_backend(cls, value: str) -> str:
+        """A typo (for example "supabse") used to be accepted and silently left the server without photo storage,
+        so every upload failed with "Photo storage is not set up". Refuse to start instead, and say which setting."""
+        cleaned = value.strip().lower()
+        if cleaned not in {"supabase", "local"}:
+            raise ValueError(f"STORAGE_BACKEND must be supabase or local (got {value!r}). Fix it in backend/.env.")
+        return cleaned
     SUPABASE_URL: str = ""  # https://<project-ref>.supabase.co
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_STORAGE_BUCKET: str = "campus-lost-and-found"
@@ -82,6 +97,10 @@ class Settings(BaseSettings):
 
     QR_SIGNING_SECRET: str = _DEFAULT_QR_SECRET
     QR_REFERENCE_TTL_HOURS: int = 72
+    HANDOVER_TOKEN_TTL_HOURS: int = 72  # how long a handover QR code stays valid, counted from the moment staff send it
+    # Transition flag. The QR handover is the primary workflow. While true, the legacy 6-digit pickup PIN endpoints
+    # and screens stay available as a rollback path. Set to false to retire the PIN (its endpoints answer 404).
+    PICKUP_PIN_ENABLED: bool = True
     PICKUP_PIN_TTL_HOURS: int = 72  # how long an issued pickup PIN stays valid
     # Keyed hashing of pickup PINs (separate from QR_SIGNING_SECRET). Each stored hash records the id of the
     # key that made it, so the secret can be rotated: put the old ones in PICKUP_PIN_PREVIOUS_SECRETS as
@@ -100,6 +119,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_UPLOAD_PER_MINUTE: int = 10
     MAX_ACTIVE_CLAIMS_PER_USER: int = 10
     MAX_PENDING_REPORTS_PER_USER: int = 20
+    MAX_ACTIVE_LOST_ITEMS_PER_USER: int = 20
     MAX_PHOTOS_PER_PARENT: int = 8
 
 
@@ -165,6 +185,8 @@ class Settings(BaseSettings):
                 problems.append("PICKUP_PIN_PREVIOUS_SECRETS entries must be id=secret with a new id and a secret of at least 32 characters")
                 break
             seen.add(key_id)
+        if self.HANDOVER_TOKEN_TTL_HOURS < 1:
+            problems.append("HANDOVER_TOKEN_TTL_HOURS must be at least 1")
         if self.PICKUP_PIN_ATTEMPT_RETENTION_DAYS < 1:
             problems.append("PICKUP_PIN_ATTEMPT_RETENTION_DAYS must be at least 1")
 
@@ -195,6 +217,8 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL uses the default postgres/postgres credentials")
 
 
+        if self.STORAGE_BACKEND.lower() != "supabase":
+            problems.append("STORAGE_BACKEND must be supabase outside development (local photo storage is for development only)")
         supabase = urlsplit(self.SUPABASE_URL)
         if supabase.scheme != "https" or not supabase.hostname or supabase.hostname in _LOCAL_HOSTS or supabase.hostname.endswith(".localhost"):
             problems.append("SUPABASE_URL must be the https:// URL of your Supabase project (not localhost)")

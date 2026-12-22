@@ -150,8 +150,13 @@ The system defines two primary roles:
 | Access private claim messages (`/claims/{id}/messages`) | Yes (claimant only) | Yes (authorized staff) |
 | Send private claim message (`/claims/{id}/messages`) | Yes (claimant only) | Yes (authorized staff) |
 | View claim status history (`/claims/{id}/status-history`) | Yes (redacted, no staff notes) | Yes (full audit notes) |
-| Generate QR reference for approved claim | Yes (own claim only) | Yes |
-| Automated QR Redemption (`/claims/redeem`) | **Planned (not implemented)** | **Planned (not implemented)** |
+| Send the pickup QR through the claim messages (`POST /claims/{id}/handover/send`) | No | Yes (not on their own claim) |
+| View own pickup QR (`GET /claims/{id}/handover`) | Yes (own claim; receives the code) | Status only, never the code |
+| Scan a pickup QR and review the claim (`POST /handover/scan`) | No | Yes (not on their own claim) |
+| Confirm a QR handover (`POST /claims/{id}/handover/confirm`) | No | Yes (not on their own claim; ID check required) |
+| Manual handover fallback (`PATCH /items/{id}/status` to `resolved`) | No | Yes (ID check and reason required) |
+| Informational QR reference card (legacy, `GET /claims/{id}/qr`) | Yes (own claim only) | Yes |
+| In-app unread-message notifications and inbox (`/notifications`, `/conversations`) | Yes (own claims) | Yes (claimants' replies) |
 | Receive email notifications via Resend | Yes | Yes |
 
 ---
@@ -231,23 +236,40 @@ The API is organized into modular router groups under `/api/v1`:
 | `/api/v1/items/{item_id}/photos/{photo_id}` | DELETE | Remove an item photo | Administrator |
 | `/api/v1/items/{item_id}/photos/{photo_id}/primary`| PATCH | Set photo as primary catalog image | Administrator |
 
-### 6.8 QR Code Generation (Redemption Deferred)
+### 6.8 QR Handover (DEV-106 / DEV-108)
 
 | Endpoint | Method | Purpose | Roles |
 |---|---|---|---|
-| `/api/v1/claims/{claim_id}/qr` | GET | Retrieve non-sensitive signed QR reference card for approved claim | Claimant Student, Administrator |
+| `/api/v1/claims/{claim_id}/handover` | GET | State of the claim's pickup QR (`not_sent`, `active`, `expired`, `revoked`, `redeemed`, `inactive`). `qr_token` is present only for the claimant and only while `active` | Claimant Student, Administrator |
+| `/api/v1/claims/{claim_id}/handover/send` | POST | Create a new signed QR, revoke the previous one, post it in the claim's message thread, e-mail the claimant | Administrator |
+| `/api/v1/handover/scan` | POST | Look up what a scanned code belongs to. Read-only: never releases the item | Administrator |
+| `/api/v1/claims/{claim_id}/handover/confirm` | POST | Confirm the handover with the scanned code. Requires `id_verified: true` | Administrator |
+| `/api/v1/items/{item_id}/status` | PATCH | Manual fallback: `resolved` needs `id_verified: true` and a `note` (the reason) | Administrator |
+| `/api/v1/features` | GET | Server switches for the UI (`pickup_pin`) | Any signed-in user |
+| `/api/v1/claims/{claim_id}/qr` | GET | Legacy informational reference card (not used for handover) | Claimant Student, Administrator |
 
+Legacy, available while `PICKUP_PIN_ENABLED=true` (the default during the transition; `false` makes them answer 404):
+
+| Endpoint | Method | Purpose | Roles |
+|---|---|---|---|
 | `/api/v1/claims/{claim_id}/pickup-pin` | GET | Pickup PIN state (never the PIN) | Claimant Student, Administrator |
 | `/api/v1/claims/{claim_id}/pickup-pin` | POST | Generate (or replace) the pickup PIN; returns it once | Claimant Student |
 | `/api/v1/claims/{claim_id}/pickup-pin/verify` | POST | Verify the PIN and record the handover | Administrator |
 
-> **Scope Note:** Automated QR code scanning and redemption (`POST /api/v1/claims/redeem`) remains **deferred**. Handover is confirmed by administrators in the web portal, with the claimant's pickup PIN (section 19) or manually via `/api/v1/items/{item_id}/status`.
+> **Scope Note:** The QR handover is the primary workflow (section 20). It replaces the earlier plan for a single-step `POST /api/v1/claims/redeem`: scanning and confirming are two separate calls so that a scan can never release an item. There is no `/claims/redeem` endpoint.
 
 ### 6.9 Email Notification
 
 The notification feature is implemented as a backend service integration rather than a public user-facing API. Resend is called by the backend after relevant events occur. No direct frontend endpoint is required for Resend communication.
 
-In the MVP, notifications are delivered by email via Resend only. An in-app notification inbox is a post-MVP enhancement; the MVP defines no notification endpoints.
+Email is the main channel. In-app notifications cover one event only, unread claim messages:
+
+| Endpoint | Method | Purpose | Roles |
+|---|---|---|---|
+| `/api/v1/notifications` | GET | Conversations with unread messages and the total unread count | Any signed-in user |
+| `/api/v1/conversations` | GET | The Messages inbox, one conversation per claim (paginated; unread first, then latest activity) | Any signed-in user |
+
+A student sees conversations on their own claims and is notified of staff messages. An administrator sees conversations on other people's claims and is notified of claimant messages. The unread position is stored per user and per claim (`claim_thread_reads`) and moves forward when the user opens the thread. Message previews carry the message text only: the pickup QR code is never part of a message.
 
 ### 6.10 Service Health and Root
 
@@ -554,19 +576,39 @@ The following schemas illustrate representative examples. They are not implement
 }
 ```
 
-### 8.9 QR Reference Response Example (Informational Only — Redemption Deferred)
+### 8.9 QR Handover Response Examples
+
+`GET /api/v1/claims/{claim_id}/handover`, as the claimant:
 
 ```json
 {
   "claim_id": "4e53f3a8-a993-4d18-a7ba-35d5d0d0f4d7",
-  "item_id": "d88cfe3b-2b3d-44a2-bbe5-f7bc1be9c2c3",
-  "qr_reference": "signed_ref_eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.4e53f3a8",
-  "qr_image_url": "/api/v1/claims/4e53f3a8/qr",
-  "status": "informational_only",
-  "notice": "Possession of this QR code does not establish ownership. Present student ID at campus lost-and-found desk.",
-  "created_at": "2026-11-05T10:20:00Z"
+  "state": "active",
+  "token_id": "0c2f7e0a-5d0b-4a9a-9f55-7d9a0a2bd1c1",
+  "issued_at": "2026-11-05T10:20:00Z",
+  "expires_at": "2026-11-08T10:20:00Z",
+  "qr_token": "CLF2.Zk3o8m1cQ0q2b9Yw4n6mFA.1794133200.Qm9hY2hvbmd...<signature>"
 }
 ```
+
+The same call as an administrator returns `"qr_token": null`. `qr_token` is never part of a message, notification, e-mail, inbox preview or log line.
+
+`POST /api/v1/handover/scan` with `{"token": "CLF2...."}` returns what staff review before confirming (nothing is changed):
+
+```json
+{
+  "token_id": "0c2f7e0a-5d0b-4a9a-9f55-7d9a0a2bd1c1",
+  "claim_id": "4e53f3a8-a993-4d18-a7ba-35d5d0d0f4d7",
+  "claim_status": "approved",
+  "expires_at": "2026-11-08T10:20:00Z",
+  "item": { "id": "d88cfe3b-...", "title": "Dell laptop", "category": "electronics", "location_found_or_lost": "canteen" },
+  "claimant": { "id": "...", "email": "student@campus.edu", "first_name": "Del", "last_name": "Noval", "student_id": "2024000111" }
+}
+```
+
+`POST /api/v1/claims/{claim_id}/handover/confirm` with `{"token": "CLF2....", "id_verified": true}` returns `{ "claim": {...}, "item_status": "resolved", "confirmed_at": "..." }`.
+
+Refusals use the standard error envelope with `error.details.reason`: `invalid` (400), `id_not_verified` (422), `already_redeemed` (409), `revoked` (409), `claim_not_eligible` (409), `expired` (410), `own_claim` (403).
 
 ---
 
@@ -819,20 +861,29 @@ sequenceDiagram
     Resend-->>User: Deliver notification email
 ```
 
-### 11.8 QR Code Generation (Redemption Deferred)
+### 11.8 QR Handover
 
 ```mermaid
 sequenceDiagram
-    actor User as Claimant Student / Admin
-    participant Frontend as React Frontend
+    actor Admin
+    actor Student
     participant API as FastAPI Backend
     participant DB as PostgreSQL
 
-    User->>Frontend: Request QR reference for verified claim
-    Frontend->>API: GET /api/v1/claims/{claim_id}/qr
-    API->>API: Authenticate & verify claim is approved and user is claimant/admin
-    API->>DB: Load verified claim reference
-    API-->>Frontend: Return non-sensitive signed QR reference card
+    Admin->>API: POST /claims/{id}/handover/send
+    API->>API: Check admin, claim approved, not own claim; lock item then claim
+    API->>DB: Revoke open token, insert new token, insert 'handover_qr' message
+    API-->>Student: E-mail "your QR is ready" (no code)
+    Student->>API: GET /claims/{id}/handover
+    API-->>Student: qr_token (claimant only)
+    Student->>Admin: Shows QR code and student ID at the desk
+    Admin->>API: POST /handover/scan {token}
+    API->>API: Verify signature, then look up the handle
+    API-->>Admin: Item and claimant details (read-only)
+    Admin->>Admin: Checks the physical ID
+    Admin->>API: POST /claims/{id}/handover/confirm {token, id_verified: true}
+    API->>DB: Lock item, claim, token; conditional UPDATE redeemed_at; close claim, resolve item
+    API-->>Admin: Claim closed, item resolved
 ```
 
 ---
@@ -925,7 +976,7 @@ The following API design decisions are formally resolved:
 - **Internal Notes Redaction:** `GET /api/v1/claims/{claim_id}/status-history` redacts staff review notes for student callers using `ClaimStatusHistoryPublicResponse`.
 - **Search Visibility:** Students are restricted to `item_status = 'active'`. Missing reports and claimed/resolved items are excluded.
 - **Photo Delivery:** Photos are served via short-lived Supabase Storage signed URLs generated by the backend.
-- **QR Redemption Deferred:** Automated QR scanning and redemption (`POST /api/v1/claims/redeem`) is deferred from MVP. Verification is conducted by staff in the web portal.
+- **QR Handover:** Handover uses a signed QR that staff send through the claim's message thread. Scanning only retrieves the claim; release needs a separate confirmation with the physical ID check (section 20). The earlier decision to defer QR redemption is reversed.
 
 ---
 
@@ -940,7 +991,7 @@ The MVP described here is implemented. Descriptions of colour, brand or model be
 
 ## 17. Implementation Status and Deferred Scope
 
-All endpoints in section 6 are implemented. Not implemented, by decision (Phase 2 or post-MVP): editable phone number, faculty role and workflows, classroom sweep intake, department routing, proxy pickup, automated QR redemption (`POST /claims/redeem`), in-app notification inbox. No endpoint, field or role for these exists, and tests assert that.
+All endpoints in section 6 are implemented. Not implemented, by decision (Phase 2 or post-MVP): editable phone number, faculty role and workflows, classroom sweep intake, department routing, proxy pickup, a single-step `POST /claims/redeem`, a general in-app notification inbox (only unread claim messages are covered). No endpoint, field or role for these exists, and tests assert that.
 
 ### 17.1 Behaviour that goes beyond the sections above
 
@@ -949,6 +1000,7 @@ All endpoints in section 6 are implemented. Not implemented, by decision (Phase 
 - **Lock timeout.** Claim review, new claims, withdrawals and item status changes wait at most `LOCK_TIMEOUT_SECONDS` (default 10) for the item row lock. After that the request fails with 409 "Another administrator is working on this item right now. Refresh the page and try again." and changes nothing.
 - **Uploads.** Photos are decoded and re-encoded server-side. Metadata (including GPS position) is removed, EXIF rotation is applied, and animated images keep only their first frame. Images over `MAX_IMAGE_PIXELS` (40 million) get 413 and undecodable files get 415. Request bodies are capped while streaming, so chunked uploads without `Content-Length` also get 413.
 - **Audit log.** Report decisions, claim decisions, item creation, item edits and item status changes each write one `app.audit` log line (actor, resource ID, decision or status values, never notes or item text). Claims additionally keep `claim_status_history`.
+- **Manual handover requirements.** `PATCH /items/{id}/status` with `resolved` now needs `id_verified: true` (the administrator checked the student's physical ID) and a `note` with the reason; otherwise 422 with `reason` `id_not_verified` or `reason_required`. The reason is stored in the staff-only status history and the audit line carries `via=manual`. Any open QR code of the claim is revoked.
 - **Release of uncollected items.** `PATCH /items/{id}/status` with `active` on a claimed item revokes the approval (claim becomes `rejected`, claimant is e-mailed).
 - **Limits.** Per-user caps on pending claims (10), pending reports (20) and photos per parent (8); per-user and per-address rate limits (429 with `Retry-After`).
 
@@ -973,26 +1025,23 @@ Message attachments, read receipts, unread-message badges and system-event messa
 
 Nothing in this section exists in the router. Calling any of it returns 404. These entries record scope decisions only.
 
-### 18.1 `POST /api/v1/claims/redeem` (automated QR redemption)
+### 18.1 `POST /api/v1/claims/redeem` (single-step QR redemption)
 
-**Status: Planned (not implemented)**
-
-Would let a security officer scan the pickup QR and redeem it automatically. What exists instead: `GET /api/v1/claims/{claim_id}/qr` returns an informational pickup card, and staff confirm the handover in the admin portal with the claimant's pickup PIN (section 19) or with `PATCH /api/v1/items/{item_id}/status` set to `resolved` (see 17.1).
+**Status: superseded.** Replaced by the two-step QR handover in section 20 (`POST /handover/scan`, then `POST /claims/{id}/handover/confirm`), so that scanning can never release an item. No `/claims/redeem` route exists.
 
 ### 18.2 PIN handover verification
 
-**Status: implemented** (see section 19).
+**Status: implemented, legacy** (see section 19). Kept behind `PICKUP_PIN_ENABLED` while the QR handover is verified.
 
-### 18.3 In-app notification inbox
+### 18.3 General in-app notification inbox
 
-**Status: Planned (not implemented). No path defined yet.**
-
-Would list notifications inside the application. What exists instead: e-mail notifications through Resend only, sent by the backend after report, claim and message events. No notification table or endpoint exists.
-
+**Status: partly implemented.** Unread claim messages have `/notifications` and `/conversations` (section 6.9). Other events (report decisions, claim decisions) are still e-mail only.
 
 ---
 
-## 19. Pickup PIN Handover Verification (DEV-106 / DEV-108)
+## 19. Pickup PIN Handover Verification (DEV-106 / DEV-108) (legacy)
+
+> **Legacy.** The QR handover (section 20) is the primary workflow. This PIN workflow stays available, unchanged, while `PICKUP_PIN_ENABLED=true` (the default during the transition) so it can serve as a rollback path. With `PICKUP_PIN_ENABLED=false` its three endpoints answer 404 and the PIN screens are hidden. The PIN tables and code are removed only by a later, separately approved migration (0008).
 
 ### 19.1 Lifecycle
 
@@ -1077,3 +1126,75 @@ An account that is both an administrator and the claimant of a claim (a student 
 - `POST /claims/{claim_id}/messages`, when an administrator posts on their own claim
 
 Promoting a user who has open claims is allowed and does not change those claims; the `admin_promoted` audit record carries `open_claims`. No other behavior of these endpoints changed. See `security-design.md` section 7.3a.
+
+
+---
+
+## 20. QR Handover (DEV-106 / DEV-108)
+
+### 20.1 Lifecycle
+
+1. An administrator approves a claim. The item becomes `claimed`.
+2. The administrator calls `POST /claims/{claim_id}/handover/send` (the claim page, the claim conversation and the Handover tab all have the button). The backend checks the claim is `approved` and the item `claimed`, that the administrator is not the claimant and holds no claim on the item (section 19.7), then under the item lock revokes any open code, creates a new one valid for `HANDOVER_TOKEN_TTL_HOURS` (72) from that moment, and adds a message with `kind = "handover_qr"` and fixed text to the claim's thread. The claimant gets an e-mail without the code.
+3. The claimant opens the claim page or the conversation. `GET /claims/{claim_id}/handover` returns `qr_token`, which the browser draws as a QR image. Administrators get the state only.
+4. At the desk the student shows the QR and their student ID. The administrator scans it (handheld USB/Bluetooth scanner, or the phone or laptop camera) or pastes it. `POST /handover/scan` verifies the signature, looks the claim up and returns the item and the claimant (name, e-mail, student ID). It changes nothing.
+5. The administrator compares the physical ID with the details shown, ticks the confirmation and calls `POST /claims/{claim_id}/handover/confirm` with `id_verified: true`. Without it the call fails with 422 and nothing changes.
+6. In one transaction (item row, claim row, token row locked in that order) the token is redeemed with a conditional `UPDATE ... WHERE redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > now`, the claim becomes `closed`, the item `resolved`, and a status-history row is written. The claimant is e-mailed that the handover was recorded.
+
+### 20.2 Token
+
+`CLF2.<handle>.<expires_unix>.<signature>`. The handle is 128 random bits stored in `handover_tokens`. The signature is HMAC-SHA256 over handle and expiry with `QR_SIGNING_SECRET` under its own domain prefix. The code holds no name, e-mail, student ID, claim ID or item ID. A forged or altered code fails the signature check (constant-time compare) before any database lookup and is answered with the same 400 as an unknown code. The code is rebuilt from the stored row each time the claimant opens it; it is never stored as such, and never written to a message, notification, inbox preview, e-mail or log line.
+
+A code is refused when it is malformed or forged (400 `invalid`), already used (409 `already_redeemed`), replaced or cancelled (409 `revoked`), past its expiry (410 `expired`), or when the claim is no longer approved and waiting for pickup (409 `claim_not_eligible`). Sending a new code revokes the previous one. Releasing the item, or any manual handover, revokes the open code.
+
+### 20.3 Manual fallback
+
+When the QR cannot be scanned (broken phone, no camera), an administrator uses `PATCH /items/{item_id}/status` with `resolved`, `id_verified: true` and a `note` with the reason. The reason and "student ID verified" go into the staff-only status history with the administrator and timestamp, and the audit line carries `via=manual`. The call uses the same item and claim locks as the QR path. The two paths end in the same state, so whichever commits first makes the other fail its status check: a handover can happen once.
+
+### 20.4 Audit events
+
+One `app.audit` line each, with IDs and outcomes only: `handover_qr_issued`, `handover_qr_revoked` (with `reason`), `handover_qr_send_refused`, `handover_scanned`, `handover_scan_refused` and `handover_confirm_refused` (with `outcome`), `handover_qr_expired`, and `handover_confirmed` (with `via=qr|manual`, `id_verified=True`, the actor and `at`). Refusals for conflict of interest are recorded by `own_claim_refused` and `conflicted_item_refused` as for other staff actions.
+
+### 20.5 Database (migration 0007, additive)
+
+- `handover_tokens`: `id`, `claim_id` (FK claims, cascade), `handle` (unique), `issued_by_user_id`, `issued_at`, `expires_at`, `revoked_at`, `revoked_by_user_id`, `redeemed_at`, `redeemed_by_user_id`, `id_verified_at`. Partial unique indexes allow one open and one redeemed token per claim.
+- `claim_messages.kind` (`text` default, or `handover_qr`, with a check constraint) and `claim_messages.handover_token_id` (nullable FK, set null).
+- Nothing is dropped or rewritten, and the PIN tables are untouched. The previous release keeps working against the new schema because `kind` has a server default.
+
+### 20.6 Configuration
+
+`HANDOVER_TOKEN_TTL_HOURS` (default 72), `QR_SIGNING_SECRET` (already required, at least 32 characters in staging and production), `PICKUP_PIN_ENABLED` (default `true` during the transition).
+
+---
+
+## 21. Lost Items Reporting Workflow
+
+### 21.1 Architecture and Separation
+
+The Lost Items workflow (`/api/v1/lost-items`) is separate from Found Items (`items`), Claims (`claims`), and legacy `item_reports` (`report_type = 'missing'`). A lost-item report never creates a found item or a claim, and legacy `missing` reports in `item_reports` remain accessible through `/api/v1/reports` and `/api/v1/users/me/reports` without mixing into `/api/v1/lost-items`.
+
+### 21.2 Status Lifecycle and Privacy
+
+- **Statuses:** `open`, `potential_match`, `recovered`, `closed` (`recovered` and `closed` are final; all edits, photo changes, status changes, and messages are refused once final).
+- **Visibility & Privacy:**
+  - Other students see `open` and `potential_match` reports only, with contact details/digits masked in `title`, `description`, and `last_known_location`, no `identifying_details`, no `reporter` identity, and `photo = null` for sensitive categories (ID/wallet/document).
+  - The reporting student (owner) sees full unmasked fields and `identifying_details` for all of their own reports.
+  - Administrators see full unmasked fields, `identifying_details`, `reporter` summary, `matched_item`, and `status_note`.
+- **Separation of Duties:** An administrator cannot change status or post messages on their own lost-item report (`403`, `error.details.reason = "own_lost_item"`).
+- **Photo Storage:** Optional single photo stored privately under `lost-items/{report_id}/{uuid}.{ext}` and returned via short-lived signed URLs (`LostItemPhoto`). Replacing or deleting a photo removes the previous storage object after DB commit. Account deletion closes active lost reports, clears `identifying_details`, soft-deletes the rows, and deletes their storage objects.
+
+### 21.3 Endpoints
+
+| Endpoint | Method | Access | Purpose |
+| --- | --- | --- | --- |
+| `/api/v1/lost-items` | POST | Student | Submit lost-item report (`multipart/form-data`, optional `photo`, capped by `MAX_ACTIVE_LOST_ITEMS_PER_USER`) |
+| `/api/v1/lost-items` | GET | Student, Administrator | Browse/search lost reports (`keyword`, `category`, `date_from`, `date_to`, `status`; `reporter_id` admin-only) |
+| `/api/v1/lost-items/mine` | GET | Student | List the authenticated student's own lost reports |
+| `/api/v1/lost-items/{report_id}` | GET | Student, Administrator | Retrieve lost report detail (`404` for closed/recovered/deleted when viewed by non-owner student) |
+| `/api/v1/lost-items/{report_id}` | PATCH | Owner (Student) | Update report fields while `status = 'open'` |
+| `/api/v1/lost-items/{report_id}/close` | PATCH | Owner (Student) | Close own non-final report (`status = 'closed'`) |
+| `/api/v1/lost-items/{report_id}/photo` | POST | Owner (Student) | Upload or replace photo while `status = 'open'` |
+| `/api/v1/lost-items/{report_id}/photo` | DELETE | Owner (Student) | Remove photo while `status = 'open'` |
+| `/api/v1/lost-items/{report_id}/status` | PATCH | Administrator | Transition status (`open` ↔ `potential_match`, `recovered`, `closed`); `potential_match` requires an active `matched_item_id`, `recovered` requires `note` |
+| `/api/v1/lost-items/{report_id}/messages` | GET | Owner, Administrator | List private messages on the lost-item report |
+| `/api/v1/lost-items/{report_id}/messages` | POST | Owner, Administrator | Post a private message while non-final (admin messages notify the owner by email; isolated from claim notifications) |

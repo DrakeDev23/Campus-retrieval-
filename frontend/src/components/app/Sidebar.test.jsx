@@ -6,6 +6,11 @@ import { renderWithProviders } from '../../test/render.jsx';
 const session = vi.hoisted(() => ({ current: null }));
 vi.mock('../../auth/CurrentUserProvider', () => ({ useCurrentUser: () => session.current }));
 
+const notifications = vi.hoisted(() => ({ unread: 0 }));
+vi.mock('../../api/services/notificationsService', () => ({
+  listNotifications: () => Promise.resolve({ unread_count: notifications.unread, items: [] }),
+}));
+
 const { default: Sidebar } = await import('./Sidebar.jsx');
 
 const person = (role, first = 'Alex') => ({
@@ -17,6 +22,7 @@ const person = (role, first = 'Alex') => ({
 
 beforeEach(() => {
   session.current = person('student');
+  notifications.unread = 0;
 });
 
 describe.each([
@@ -46,6 +52,21 @@ describe.each([
     expect(screen.getByText(portal)).toBeInTheDocument();
   });
 
+  it('includes a Settings link pointing to /settings', () => {
+    renderWithProviders(<Sidebar />);
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+  });
+
+  it('includes a My reports link for students only', () => {
+    renderWithProviders(<Sidebar />);
+    const link = screen.queryByRole('link', { name: 'My reports' });
+    if (role === 'student') {
+      expect(link).toHaveAttribute('href', '/my-reports');
+    } else {
+      expect(link).toBeNull();
+    }
+  });
+
   it('signs out from the card', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     renderWithProviders(<Sidebar />);
@@ -64,3 +85,59 @@ describe.each([
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
 });
+
+describe.each([['student'], ['administrator']])('Sidebar Messages link (%s)', (role) => {
+  beforeEach(() => {
+    session.current = person(role);
+  });
+
+  it('links to the inbox without a badge when nothing is unread', async () => {
+    renderWithProviders(<Sidebar />);
+    const link = screen.getByRole('link', { name: 'Messages' });
+    expect(link).toHaveAttribute('href', '/messages');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId('unread-badge')).toBeNull();
+  });
+
+  it('shows the unread count and announces it', async () => {
+    notifications.unread = 7;
+    renderWithProviders(<Sidebar />);
+    const link = await screen.findByRole('link', { name: 'Messages, 7 unread' });
+    expect(within(link).getByTestId('unread-badge')).toHaveTextContent('7');
+  });
+
+  it('keeps the count and an accessible name when the sidebar is collapsed', async () => {
+    notifications.unread = 120;
+    renderWithProviders(<Sidebar layout="collapsed" />);
+    const link = await screen.findByRole('link', { name: 'Messages, 120 unread' });
+    expect(within(link).getByTestId('unread-badge')).toHaveTextContent('99+');
+  });
+});
+
+describe.each([['student'], ['administrator']])('Sidebar profile photo (%s)', (role) => {
+  beforeEach(() => {
+    session.current = person(role);
+  });
+
+  it('shows the default silhouette when there is no photo and no way to change it here', () => {
+    renderWithProviders(<Sidebar />);
+    expect(screen.getAllByTestId('default-avatar').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /profile photo/ })).toBeNull(); // no photo support outside Clerk
+  });
+
+  it('opens the photo dialog from the avatar when photos can be changed', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const { IDENTITY_MODE, IdentityContext } = await import('../../auth/identityContext');
+    const identity = { mode: IDENTITY_MODE.CLERK, isLoaded: true, isSignedIn: true, signOut: vi.fn(), profilePhoto: { url: 'https://img.clerk.com/p', canChange: true, upload: vi.fn(), remove: vi.fn() } };
+    const user = userEvent.setup();
+    renderWithProviders(
+      <IdentityContext.Provider value={identity}>
+        <Sidebar />
+      </IdentityContext.Provider>,
+    );
+    expect(screen.getByRole('img', { name: /Profile photo of Alex/ })).toHaveAttribute('src', 'https://img.clerk.com/p');
+    await user.click(screen.getByRole('button', { name: 'Change profile photo' }));
+    expect(screen.getByRole('dialog', { name: 'Profile photo' })).toBeInTheDocument();
+  });
+});
+

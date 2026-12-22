@@ -115,7 +115,7 @@ export default function ReportDetailPage() {
         <h2 id="report-photos-heading" className="text-base font-semibold text-slate-900">
           Photos
         </h2>
-        <ReportPhotos report={report} refetchReport={refetchReport} />
+        <ReportPhotos report={report} refetchReport={refetchReport} canDelete={pending && (isOwner || isAdmin)} />
         {pending && (isOwner || isAdmin) && <AddReportPhoto reportId={report.id} />}
       </section>
 

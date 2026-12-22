@@ -7,9 +7,11 @@ before any message is loaded.
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.claim_message import ClaimMessage
+from app.models.claim_thread_read import ClaimThreadRead
 from app.models.enums import ClaimStatus
 from app.models.item import Item
 from app.models.user import User
@@ -28,8 +30,30 @@ def _response(message: ClaimMessage, sender: User | None) -> MessageResponse:
         sender_user_id=message.sender_user_id,
         sender_role=sender.role if sender else "unknown",
         content=message.content,
+        kind=message.kind,
+        handover_token_id=message.handover_token_id,
         created_at=message.created_at,
     )
+
+
+def _mark_read(db: Session, viewer: User, claim_id: uuid.UUID, read_up_to) -> None:
+    """Moves the viewer's read position forward to the newest message they were just shown."""
+    marker = db.get(ClaimThreadRead, (claim_id, viewer.id))
+    if marker is None:
+        db.add(ClaimThreadRead(claim_id=claim_id, user_id=viewer.id, last_read_at=read_up_to))
+    elif _naive(read_up_to) > _naive(marker.last_read_at):
+        marker.last_read_at = read_up_to
+    else:
+        return
+    try:
+        db.commit()
+    except IntegrityError:
+        # A parallel request for the same thread created the marker first. Its position is as good as ours.
+        db.rollback()
+
+
+def _naive(value):
+    return value.replace(tzinfo=None) if value.tzinfo else value
 
 
 def list_messages(db: Session, viewer: User, claim_id: uuid.UUID) -> list[MessageResponse]:
@@ -38,6 +62,8 @@ def list_messages(db: Session, viewer: User, claim_id: uuid.UUID) -> list[Messag
         db.scalars(select(ClaimMessage).where(ClaimMessage.claim_id == claim.id).order_by(ClaimMessage.created_at, ClaimMessage.id))
     )
     senders = users_by_id(db, (m.sender_user_id for m in rows))
+    if rows:
+        _mark_read(db, viewer, claim.id, max(m.created_at for m in rows))
     return [_response(m, senders.get(m.sender_user_id)) for m in rows]
 
 

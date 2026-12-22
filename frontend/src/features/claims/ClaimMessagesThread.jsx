@@ -10,11 +10,24 @@ import FormError from '../../components/ui/FormError';
 import { fieldClass, primaryButton } from '../../components/ui/styles';
 import { MESSAGE_MAX } from './claimRules';
 import { safeStorage } from '../../utils/safeStorage';
+import { QrImage, useHandover } from './HandoverQrCard';
+import { formatTimestamp } from '../items/format';
 
 const POLL_MS = 10_000;
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function ClaimMessagesThread({ claimId, closed = false }) {
+const CLAIM_SOURCE = Object.freeze({
+  queryKey: queryKeys.messages.thread,
+  list: listClaimMessages,
+  send: sendClaimMessage,
+  marksNotificationsRead: true,
+  seenPrefix: 'campus-retrieval:claim-seen:',
+  closedText: 'This claim is closed, so new messages cannot be sent.',
+});
+
+/** The thread for one claim by default. `source` lets another workflow with the same message shape (lost-item
+ * reports) reuse the same UI with its own endpoints; `claimId` is then that workflow's record id. */
+export default function ClaimMessagesThread({ claimId, closed = false, source = CLAIM_SOURCE }) {
   const id = useId();
   const { user } = useCurrentUser();
   const queryClient = useQueryClient();
@@ -22,26 +35,34 @@ export default function ClaimMessagesThread({ claimId, closed = false }) {
   const [draft, setDraft] = useState('');
 
   const query = useQuery({
-    queryKey: queryKeys.messages.thread(claimId),
-    queryFn: ({ signal }) => listClaimMessages(claimId, { signal }),
+    queryKey: source.queryKey(claimId),
+    queryFn: ({ signal }) => source.list(claimId, { signal }),
     refetchInterval: POLL_MS,
     refetchIntervalInBackground: false,
   });
 
   const send = useMutation({
-    mutationFn: (content) => sendClaimMessage(claimId, content),
+    mutationFn: (content) => source.send(claimId, content),
     onSuccess: (message) => {
       setDraft('');
-      queryClient.setQueryData(queryKeys.messages.thread(claimId), (prev) =>
+      queryClient.setQueryData(source.queryKey(claimId), (prev) =>
         Array.isArray(prev) && !prev.some((m) => m.id === message.id) ? [...prev, message] : prev,
       );
-      queryClient.invalidateQueries({ queryKey: queryKeys.messages.thread(claimId) });
+      queryClient.invalidateQueries({ queryKey: source.queryKey(claimId) });
     },
   });
 
+  // Loading the thread marks it read on the server, so refresh the notification count and the inbox.
+  const loadedAt = query.dataUpdatedAt;
+  useEffect(() => {
+    if (!loadedAt || !source.marksNotificationsRead) return;
+    queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+    queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all });
+  }, [loadedAt, queryClient, source.marksNotificationsRead]);
+
   const count = query.data?.length ?? 0;
   const lastOtherMessage = [...(query.data || [])].reverse().find((m) => m.sender_user_id !== user.id);
-  const seenKey = `campus-retrieval:claim-seen:${claimId}`;
+  const seenKey = `${source.seenPrefix}${claimId}`;
   
   const [seenAtOpen] = useState(() => safeStorage.get(seenKey));
   const [dismissedId, setDismissedId] = useState(null);
@@ -95,6 +116,7 @@ export default function ClaimMessagesThread({ claimId, closed = false }) {
           {count === 0 && <li className="text-sm text-slate-500 p-2">No messages yet.</li>}
           {query.data.map((m) => {
             const mine = m.sender_user_id === user.id;
+            if (m.kind === 'handover_qr') return <HandoverQrMessage key={m.id} message={m} claimId={claimId} mine={mine} />;
             return (
               <li key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${mine ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-800'}`}>
@@ -111,7 +133,7 @@ export default function ClaimMessagesThread({ claimId, closed = false }) {
 
       {closed ? (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600" role="note">
-          This claim is closed, so new messages cannot be sent.
+          {source.closedText}
         </p>
       ) : (
       <form onSubmit={submit} className="space-y-2">
@@ -144,5 +166,37 @@ export default function ClaimMessagesThread({ claimId, closed = false }) {
       </form>
       )}
     </div>
+  );
+}
+
+/** The message staff send with the pickup QR. The code is never in the message: the claimant fetches it, staff only see its status. */
+function HandoverQrMessage({ message, claimId, mine }) {
+  const query = useHandover(claimId);
+  const status = query.data;
+  const current = status && status.token_id === message.handover_token_id;
+  let body;
+  if (query.isPending) body = <p>Loading...</p>;
+  else if (!current) body = <p>This QR code was replaced by a newer one.</p>;
+  else if (status.state === 'active' && status.qr_token) {
+    body = (
+      <div className="space-y-2">
+        <QrImage token={status.qr_token} label="Your pickup QR code" size={176} />
+        <p className="text-xs">Show it at the desk with your student ID. Valid until {formatTimestamp(status.expires_at)}.</p>
+      </div>
+    );
+  } else if (status.state === 'active') body = <p>QR code sent. Valid until {formatTimestamp(status.expires_at)}.</p>;
+  else if (status.state === 'redeemed') body = <p>This QR code was used and the item was handed over.</p>;
+  else if (status.state === 'expired') body = <p>This QR code has expired. Staff can send a new one.</p>;
+  else body = <p>This QR code is no longer valid.</p>;
+  return (
+    <li className={`flex ${mine ? 'justify-end' : 'justify-start'}`} data-testid="handover-qr-message">
+      <div className="max-w-[85%] rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+        <p className="text-[11px] font-semibold text-emerald-800">
+          {mine ? 'You' : 'Campus staff'} · <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
+        </p>
+        <p className="mt-0.5 font-semibold">Pickup QR code</p>
+        <div className="mt-1">{body}</div>
+      </div>
+    </li>
   );
 }

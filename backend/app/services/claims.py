@@ -34,6 +34,7 @@ from app.services import authz, privacy, qr
 from app.services.common import conflict, forbidden, is_admin, lock_row, not_found, user_summary, users_by_id, utcnow
 
 COMPETING_CLAIM_NOTE = "Competing claim approved"
+OWN_FOUND_ITEM_MESSAGE = "You reported this found item, so you cannot claim it. Staff will return it to its owner."
 _PICKUP_STATUSES = {ClaimStatus.APPROVED, ClaimStatus.CLOSED}
 
 
@@ -117,6 +118,8 @@ def create(db: Session, student: User, body: ClaimCreate) -> tuple[Claim, Item, 
     )
     if item is None or item.item_status != ItemStatus.ACTIVE:
         raise not_found("item", body.item_id)
+    if item.reported_by_user_id == student.id:
+        raise api_error(403, OWN_FOUND_ITEM_MESSAGE, reason="own_found_item", resource="item", resource_id=str(item.id))
     existing = db.scalar(
         select(Claim.id).where(
             Claim.item_id == item.id,

@@ -613,37 +613,49 @@ In the MVP, notifications are delivered by email via Resend only. An in-app noti
 
 ---
 
-### 4.9 QR Code Management (Redemption Deferred)
+### 4.9 QR Handover
 
 #### Purpose
-This module generates non-sensitive, signed QR references for students with approved claims to facilitate in-person identification at campus lost-and-found desks.
+This module hands an approved item over to its claimant. Staff send a signed, expiring QR code through the claim's message thread; the student shows it at the desk with their student ID; staff scan it, review the claim, check the physical ID and confirm. It replaces the earlier informational QR card and reverses the deferral of QR redemption.
 
 #### Responsibilities
-- validate that claim status is `approved` before generating QR references
-- generate signed, non-sensitive reference payloads (excluding raw DB keys and personal info)
-- clearly communicate that QR possession alone does not constitute proof of ownership
-- **Scope Boundary:** Automated QR code scanning and redemption (`POST /api/v1/claims/redeem`) remains **deferred**. Handover is confirmed by administrators in the web portal, with the claimant's pickup PIN (`app/services/pickup_pin.py`, `api-design.md` section 19) or manually via `/api/v1/items/{item_id}/status`.
+- validate that the claim is `approved` and the item `claimed` before sending a code
+- generate signed tokens (`CLF2.<handle>.<expiry>.<signature>`) with no personal data and no database keys
+- revoke the previous code when a new one is sent; reject expired, revoked, redeemed, forged and tampered codes
+- scan: look up the claim for a code without changing anything
+- confirm: require the administrator's physical-ID attestation, then close the claim and resolve the item once, in one transaction
+- keep the manual fallback (`PATCH /items/{id}/status` to `resolved`) behind the same attestation plus a recorded reason
+- enforce the existing separation of duties (no staff action on one's own claim, or on an item where the administrator holds a claim)
+- write an audit line for every send, revocation, scan, refusal, expiry and confirmation
+- **Transition:** the claimant-generated 6-digit PIN (`app/services/pickup_pin.py`, `api-design.md` section 19) stays available behind `PICKUP_PIN_ENABLED` until the QR flow is verified, then is retired.
 
 #### Main Functionalities
-- generate/retrieve QR reference card for verified claims
+- send / re-send the pickup QR (admin), show it (claimant), scan and review (admin), confirm (admin), manual handover (admin)
 
 #### Primary Users
-- Students (claimant only)
+- Students (claimant only: view their own code)
 - Administrators
 
 #### Inputs
-- claim identifier
-- verified claim state
+- claim identifier, scanned token, `id_verified` confirmation, manual-handover reason
 
 #### Outputs
-- non-sensitive QR payload or QR image
+- signed QR payload (claimant only), scan result, handover record (claim `closed`, item `resolved`)
 
 #### Database Entities Involved
+- handover_tokens
+- claim_messages (`kind`, `handover_token_id`)
 - claims
+- items
+- claim_status_history
 - users
 
 #### API Endpoints Involved
-- /api/v1/claims/{claim_id}/qr
+- /api/v1/claims/{claim_id}/handover
+- /api/v1/claims/{claim_id}/handover/send
+- /api/v1/handover/scan
+- /api/v1/claims/{claim_id}/handover/confirm
+- /api/v1/items/{item_id}/status (manual fallback)
 
 #### Dependencies on Other Modules
 - Claim Submission and Verification
@@ -704,7 +716,7 @@ This ownership model preserves strict relational consistency and separates repor
 | Claim Submission and Verification | Authentication and User Management, Item Management, Administrative Management | Submits claims, executes locked concurrency transitions, auto-rejects competing claims |
 | Private Claim Communication | Authentication and User Management, Claim Submission and Verification | Restricts communication to authorized claim contexts |
 | Email Notification | Claim Submission and Verification, Found and Missing Item Reporting, Administrative Management | Sends event-driven emails without internal staff notes |
-| QR Code Management | Authentication and User Management, Claim Submission and Verification | Generates informational QR reference cards for verified claims (redemption deferred) |
+| QR Code Management | Authentication and User Management, Claim Submission and Verification | Signs, sends, scans and redeems pickup QR codes for approved claims |
 | Administrative Management | All operational modules | Moderates reports, manages catalog items, resolves competing claims |
 
 ---
@@ -974,21 +986,30 @@ sequenceDiagram
     RESEND-->>User: Deliver email
 ```
 
-### 8.9 QR Reference Generation (Redemption Deferred)
+### 8.9 QR Handover
 
 ```mermaid
 sequenceDiagram
-    actor User as Claimant Student / Admin
+    actor Admin as Administrator
+    actor Student as Claimant
     participant FE as React Frontend
-    participant QR as QR Code Management
+    participant QR as QR Handover
     participant CLAIMS as Claim Submission and Verification
     participant DB as PostgreSQL
 
-    User->>FE: Request QR reference for verified claim
-    FE->>QR: GET /claims/{id}/qr
-    QR->>CLAIMS: Validate claim is approved & user is claimant/admin
-    CLAIMS->>DB: Retrieve verified claim record
-    QR-->>FE: Return non-sensitive signed QR reference card
+    Admin->>FE: Send pickup QR
+    FE->>QR: POST /claims/{id}/handover/send
+    QR->>CLAIMS: Validate approved claim, not the admin's own
+    QR->>DB: Revoke open token, insert token and thread message
+    Student->>FE: Open claim messages
+    FE->>QR: GET /claims/{id}/handover
+    QR-->>FE: Signed code (claimant only)
+    Admin->>FE: Scan the student's QR
+    FE->>QR: POST /handover/scan
+    QR-->>FE: Claim details (read-only)
+    Admin->>FE: Confirm after checking physical ID
+    FE->>QR: POST /claims/{id}/handover/confirm
+    QR->>DB: Redeem once, close claim, resolve item
 ```
 
 ---

@@ -1,12 +1,12 @@
 import React, { useId, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getItem, updateItem, updateItemStatus } from '../../api/services/itemsService';
 import { queryKeys } from '../../api/queryKeys';
 import { invalidateKeys } from '../../api/invalidate';
 import { ITEM_STATUS } from '../../constants/enums';
 import { categoryLabel } from '../../constants/catalog';
-import { ADMIN_TAB, adminItemClaimsPath, adminTabPath, itemDetailPath } from '../../routes/paths';
+import { ADMIN_TAB, ROUTES, adminItemClaimsPath, adminTabPath, itemDetailPath } from '../../routes/paths';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
@@ -17,15 +17,17 @@ import { cardPadded, dangerButton, fieldClass, labelClass, linkClass, primaryBut
 import ItemStatusBadge from '../items/ItemStatusBadge';
 import { formatCalendarDate, formatTimestamp } from '../items/format';
 import ItemFields from './ItemFields';
+import DeleteItemButton from './DeleteItemButton';
 import ItemPhotoManager from './ItemPhotoManager';
 import { changedFields, itemToValues, validateItem } from './itemForm';
 
 const invalidateAdmin = (queryClient) =>
-  invalidateKeys(queryClient, queryKeys.items.all, queryKeys.claims.all, queryKeys.reports.all, queryKeys.users.all, queryKeys.qr.all);
+  invalidateKeys(queryClient, queryKeys.items.all, queryKeys.claims.all, queryKeys.reports.all, queryKeys.users.all, queryKeys.handover.all);
 
 export default function AdminItemPage() {
   const { itemId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const [flash, setFlash] = useState(location.state?.flash || null);
 
   const query = useQuery({
@@ -77,6 +79,12 @@ export default function AdminItemPage() {
           <Link to={adminItemClaimsPath(item.id)} className={linkClass}>
             Claims{item.pending_claim_count ? ` (${item.pending_claim_count} pending)` : ''}
           </Link>
+          <DeleteItemButton
+            item={item}
+            label="Delete item"
+            className={dangerButton}
+            onDeleted={(deleted) => navigate(ROUTES.items, { state: { flash: `“${deleted.title}” was deleted.` } })}
+          />
         </div>
       </header>
 

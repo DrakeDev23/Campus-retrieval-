@@ -209,6 +209,8 @@ Relationships:
 | claim_id | UUID | NOT NULL, FOREIGN KEY -> claims(id) ON DELETE CASCADE | Parent claim |
 | sender_user_id | UUID | NOT NULL, FOREIGN KEY -> users(id) ON DELETE RESTRICT | Message sender (claimant or admin) |
 | content | TEXT | NOT NULL | Private conversation text |
+| kind | VARCHAR(32) | NOT NULL, DEFAULT 'text', CHECK (kind IN ('text', 'handover_qr')) | `handover_qr` marks the message staff send with a pickup QR; its content is fixed text and never contains the code (migration 0007) |
+| handover_token_id | UUID | NULL, FOREIGN KEY -> handover_tokens(id) ON DELETE SET NULL | The token a `handover_qr` message announces (migration 0007) |
 | created_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Timestamp |
 
 Purpose: Stores private, two-way communication between the claimant student and administrators regarding ownership verification. Access is strictly limited to authorized claim participants.
@@ -246,6 +248,21 @@ Purpose: Stores metadata for photographs stored in Supabase Storage. Supports ph
 Parentage Constraint:
 A photo must belong to exactly one parent entity at any time, enforced by a database CHECK constraint:
 `CHECK ((item_id IS NOT NULL AND report_id IS NULL) OR (item_id IS NULL AND report_id IS NOT NULL))`
+
+### 5.9 handover_tokens (migration 0007)
+
+| Column | PostgreSQL Type | Key / Constraint | Notes |
+|---|---|---|---|
+| id | UUID | PRIMARY KEY | Token identifier (never in the QR) |
+| claim_id | UUID | NOT NULL, FOREIGN KEY -> claims(id) ON DELETE CASCADE | The approved claim the code is for |
+| handle | VARCHAR(64) | NOT NULL, UNIQUE | 128 random bits; the only database-side value in the QR |
+| issued_by_user_id | UUID | NOT NULL, FOREIGN KEY -> users(id) ON DELETE RESTRICT | Administrator who sent it |
+| issued_at / expires_at | TIMESTAMP WITH TIME ZONE | NOT NULL | `expires_at` = `issued_at` + `HANDOVER_TOKEN_TTL_HOURS` (72) |
+| revoked_at, revoked_by_user_id | TIMESTAMP WITH TIME ZONE, UUID | NULL | Set when replaced or when the claim leaves `approved` |
+| redeemed_at, redeemed_by_user_id | TIMESTAMP WITH TIME ZONE, UUID | NULL | Set once, by the confirming administrator |
+| id_verified_at | TIMESTAMP WITH TIME ZONE | NULL | When the administrator attested the physical ID check |
+
+Partial unique indexes: one open token (`redeemed_at IS NULL AND revoked_at IS NULL`) and one redeemed token per claim. Purpose: signed QR handover (`api-design.md` section 20). The QR is `CLF2.<handle>.<expires>.<HMAC>`; the signature is computed on demand, so no secret is stored.
 
 ### 5.8 admin_invitations
 
@@ -348,6 +365,8 @@ erDiagram
         uuid claim_id FK
         uuid sender_user_id FK
         text content
+        varchar kind
+        uuid handover_token_id FK
         timestamptz created_at
     }
 
@@ -642,8 +661,13 @@ The following design decisions are formally established:
 - **Internal Staff Notes Protection (AUD-CRIT-004):** Established. Notes in `claims.review_note` and `claim_status_history.note` represent internal staff review rationale and are redacted in student-facing response models.
 - **Administrator Provisioning:** Established. Administrators are provisioned through invitations (`admin_invitations`) or `python -m app.cli create-admin`, never from client-controlled claims.
 - **Search Visibility:** Established. Public and student queries filter strictly for `item_status = 'active'`. Non-active items and missing reports are excluded.
-- **QR Code Workflow (AUD-CRIT-005):** Scope Decision. QR redemption (`POST /api/v1/claims/redeem`) is deferred. Physical item handover is managed by staff in the admin portal, with the claimant's pickup PIN or by manual confirmation.
-- **Pickup PIN (Phase 2, migrations 0004 and 0005):** `pickup_pins` and `pickup_pin_attempts` store a salted, keyed hash of the counter PIN, the failed-attempt counter and lockout time, and a log of every verification attempt. A composite foreign key `(claim_id, item_id) -> claims(id, item_id)` (unique index `uq_claims_id_item`) guarantees that a PIN's item is its claim's item. See `api-design.md` section 19.
+- **QR Code Workflow (AUD-CRIT-005):** Superseded. QR redemption is implemented as scan then confirm (no `/claims/redeem`). Handover is confirmed by staff after scanning the QR and checking the physical ID, or manually with an ID check and a reason. The PIN is legacy.
+- **QR Handover (migration 0007):** Scope Decision, reversing the QR deferral. `handover_tokens` and `claim_messages.kind` support a signed, 72-hour, revocable, single-use QR sent through the claim thread (`api-design.md` section 20). Additive only.
+- **Lost Items Workflow (migration 0008):** Additive only; no existing table, column, constraint, or row is modified, and legacy `item_reports` (`report_type = 'missing'`) remain untouched without backfilling.
+  - `lost_items`: stores student lost-item reports (`id` PK, `user_id` FK `users.id` `ON DELETE RESTRICT`, `title`, `category`, `description`, `last_known_location`, `date_lost`, `identifying_details`, `status` with `CHECK (status IN ('open', 'potential_match', 'recovered', 'closed'))` named `chk_lost_item_status`, `matched_item_id` FK `items.id` `ON DELETE SET NULL`, `status_note`, `status_changed_by_user_id` FK `users.id` `ON DELETE SET NULL`, `status_changed_at`, `recovered_at`, `closed_at`, `photo_object_key` `UNIQUE`, `photo_mime_type`, `photo_size_bytes`, `created_at`, `updated_at`, `deleted_at`). Indexed on `(user_id, created_at)` (`ix_lost_items_user_created`) and `(status, created_at)` (`ix_lost_items_status_created`).
+  - `lost_item_messages`: stores private staff–owner messages (`id` PK, `lost_item_id` FK `lost_items.id` `ON DELETE CASCADE`, `sender_user_id` FK `users.id` `ON DELETE RESTRICT`, `content`, `created_at`). Indexed on `(lost_item_id, created_at)` (`ix_lost_item_messages_item_created`).
+  - Downgrade drops `lost_item_messages` and `lost_items` (and their indexes), but does not delete objects under `lost-items/` in Supabase Storage; any retained objects must be purged manually from the private bucket after a downgrade.
+- **Pickup PIN (Phase 2, migrations 0004 and 0005; legacy, behind `PICKUP_PIN_ENABLED`):** `pickup_pins` and `pickup_pin_attempts` store a salted, keyed hash of the counter PIN, the failed-attempt counter and lockout time, and a log of every verification attempt. A composite foreign key `(claim_id, item_id) -> claims(id, item_id)` (unique index `uq_claims_id_item`) guarantees that a PIN's item is its claim's item. See `api-design.md` section 19.
 - **Operational Policies Deferred to Deployment:** Automated data retention schedules (purging resolved items and historical claim messages after N semesters) and database backup rotation policies are operational tasks deferred to production deployment configuration.
 
 ---

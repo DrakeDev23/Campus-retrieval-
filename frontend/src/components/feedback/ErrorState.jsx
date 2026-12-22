@@ -12,17 +12,21 @@ const COPY = {
   415: { title: 'Unsupported file type', message: 'Upload a JPEG, PNG, or WebP image.' },
   422: { title: 'Check your input', message: 'Some fields are missing or invalid.' },
   429: { title: 'Too many requests', message: 'Wait a moment, then try again.' },
+  503: { title: 'Temporarily unavailable', message: 'Part of the service is not available right now. Try again later.' },
 };
 
 const SERVER_ERROR = { title: 'Something went wrong', message: 'The server could not complete the request. Try again later.' };
 
 const NO_RETRY = new Set([400, 401, 403, 404]);
-const SHOW_SERVER_MESSAGE = new Set([409, 413, 415, 422]);
+// 503 is included because the backend explains it (for example, photo storage not set up) in words the user can act on.
+const SHOW_SERVER_MESSAGE = new Set([409, 413, 415, 422, 503]);
 
 export function describeError(error) {
   const status = isApiError(error) ? error.status : null;
   const base = COPY[status] || SERVER_ERROR;
-  const message = SHOW_SERVER_MESSAGE.has(status) && error?.message ? error.message : base.message;
+  // ApiError falls back to "Request failed with status N" when the server sent no message; that is not for users.
+  const serverMessage = error?.message && !/^Request failed with status \d+$/.test(error.message) ? error.message : null;
+  const message = SHOW_SERVER_MESSAGE.has(status) && serverMessage ? serverMessage : base.message;
   return { status, title: base.title, message };
 }
 

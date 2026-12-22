@@ -92,7 +92,7 @@ The backend implements the following modules:
 - Claim Submission and Verification
 - Private Claim Communication
 - Email Notification
-- QR Code Generation
+- QR Handover
 
 This layer validates all incoming requests, enforces authentication and authorization rules, coordinates domain logic, and persists or retrieves data through the data layer. It also handles communication with external services for email delivery and identity verification.
 
@@ -139,7 +139,7 @@ Clerk provides the identity layer and issues authentication tokens that the fron
 | Claim Submission and Verification | Handles claim submission and administrative review | Claim details, item identifier, user identity | Claim record, claim status, verification result, competing claim resolution | PostgreSQL, authorization checks, item records | Students (submit & view own), Administrators (review all) |
 | Private Claim Communication | Supports private claim discussions | Claim ID, message content, sender identity | Claim message records, conversation history | PostgreSQL, claim authorization checks | Students (authorized participants), Administrators |
 | Email Notification | Coordinates notification sending through Resend | Event type, recipient information, email content | Email send request and delivery result | Resend, backend event handling | Students, Administrators |
-| QR Code Generation | Creates non-sensitive QR references for verified claims (redemption deferred from MVP) | Claim reference, validation context | Non-sensitive QR payload or QR image | Backend validation, claim verification status | Students, Administrators |
+| QR Handover | Issues signed, expiring QR codes for approved claims, sends them in the claim message thread, looks up scanned codes and records the confirmed handover | Claim, administrator confirmation of the student's physical ID | Signed QR payload (claimant only), scan result, handover record | Backend validation, claim status, authorization and conflict-of-interest checks, row locking | Students (own claim), Administrators |
 
 ### 4.1 Found and Missing Item Reporting
 
@@ -204,16 +204,21 @@ The Email Notification module coordinates outgoing email notifications via Resen
 - Dependencies: Resend, backend event handling, user email metadata
 - Authorized user roles: Students and Administrators
 
-### 4.7 QR Code Generation (Redemption Deferred)
+### 4.7 QR Handover
 
-The QR Code Generation module generates non-sensitive QR-based references for verified claim workflows.
-- Scope boundary: automated QR scanning and cryptographic redemption (`POST /api/v1/claims/redeem`) remain **deferred**. Physical handover is recorded by an administrator in the administrative interface, by entering the claimant's pickup PIN (`POST /api/v1/claims/{claim_id}/pickup-pin/verify`, see `api-design.md` section 19) or by manual confirmation through `PATCH /api/v1/items/{item_id}/status`.
-- The generated QR code serves as an informational reference card for the student. Possession of a QR code alone does not establish ownership; physical verification of student identity by an administrator remains mandatory.
+The QR Handover module is the primary way an approved item is handed over. It reverses the earlier decision to defer QR redemption.
+- An administrator sends a signed QR code for an approved claim through the claim's private message thread (`POST /api/v1/claims/{claim_id}/handover/send`). Sending a new code revokes the previous one. A code expires 72 hours after it is sent.
+- The claimant opens the code from the claim page or the message thread and shows it at the desk with their student ID.
+- The administrator scans it with a handheld scanner or the camera (`POST /api/v1/handover/scan`) and reviews the retrieved item and claimant. Scanning never releases the item.
+- After checking the student's physical ID, the administrator confirms (`POST /api/v1/claims/{claim_id}/handover/confirm`). The claim is closed and the item resolved in one transaction, once.
+- Manual fallback: if the QR cannot be scanned, `PATCH /api/v1/items/{item_id}/status` with `resolved` is accepted only with an ID-verified confirmation and a recorded reason. QR and manual handover end in the same state, so only one can succeed.
+- Legacy: the claimant-generated 6-digit pickup PIN (`api-design.md` section 19) stays available behind `PICKUP_PIN_ENABLED` while the QR flow is verified, and is then retired.
+- Possession of a QR code alone does not establish ownership: staff must check the physical ID, and the confirmation requires that attestation.
 
-- Inputs: verified claim reference, validation context
-- Outputs: QR code image or non-sensitive QR payload
-- Dependencies: backend validation, claim status verification (`approved`), authorization checks
-- Authorized user roles: Students (for own verified claim) and Administrators
+- Inputs: approved claim, scanned code, administrator's ID-check confirmation
+- Outputs: signed QR payload (claimant only), scan result for staff, handover record and audit lines
+- Dependencies: backend validation, claim status verification (`approved`), authorization and conflict-of-interest checks, item/claim/token row locks
+- Authorized user roles: Students (view their own code) and Administrators (send, scan, confirm)
 
 ---
 
@@ -405,30 +410,38 @@ sequenceDiagram
 
 The email notification flow shows the backend generating a message from an application event and forwarding it to Resend. Notification payloads contain minimal event descriptions and strictly omit internal administrative review notes or sensitive ownership evidence.
 
-### 6.7 QR Code Generation for Verified Claims (Redemption Deferred)
+### 6.7 QR Handover for Approved Claims
 
 ```mermaid
 sequenceDiagram
-    actor User as Claimant / Admin
+    actor Admin as Administrator
+    actor Student as Claimant
     participant Frontend as React Frontend
     participant Backend as FastAPI Backend
     participant DB as PostgreSQL
 
-    User->>Frontend: Request QR reference for verified claim
-    Frontend->>Backend: GET /api/v1/claims/{claim_id}/qr
-    Backend->>Backend: Authenticate user and verify ownership/admin role
-    Backend->>DB: Verify claim status is 'approved'
-    Backend->>Backend: Generate non-sensitive, signed reference payload
-    Backend-->>Frontend: Return QR payload or image
-    Frontend-->>User: Display QR reference card
+    Admin->>Frontend: Send pickup QR (claim page, conversation or Handover tab)
+    Frontend->>Backend: POST /api/v1/claims/{claim_id}/handover/send
+    Backend->>DB: Lock item and claim, revoke open token, insert token and 'handover_qr' message
+    Backend-->>Student: E-mail without the code
+    Student->>Frontend: Opens the claim messages
+    Frontend->>Backend: GET /api/v1/claims/{claim_id}/handover
+    Backend-->>Frontend: Signed code (claimant only)
+    Student->>Admin: Shows QR and student ID at the desk
+    Admin->>Frontend: Scans with handheld scanner or camera
+    Frontend->>Backend: POST /api/v1/handover/scan
+    Backend-->>Frontend: Item and claimant details (read-only)
+    Admin->>Frontend: Checks physical ID, confirms
+    Frontend->>Backend: POST /api/v1/claims/{claim_id}/handover/confirm
+    Backend->>DB: Lock item, claim, token; redeem once; close claim; resolve item
+    Backend-->>Frontend: Handover recorded
 ```
 
-The QR code feature generates a non-sensitive reference for students whose claims have been approved.
-- Scope Clarification: In the initial MVP, physical item pickup is verified in person by an administrator via the administrative portal. Automated QR scanning and cryptographic redemption (`POST /api/v1/claims/redeem`) are explicitly deferred from the initial MVP release.
-- Security Constraint: Possession of a QR code alone does not constitute proof of ownership; staff must verify student identity against the claim record.
-- The backend verifies that the claim state is `approved` and that the requester is the authorized claimant or an administrator before generating the reference.
-- The reference does not expose raw database primary keys or sensitive user data.
-- Full automated QR redemption (`POST /api/v1/claims/redeem`) is deferred. Handover is confirmed by administrators in the web portal with the claimant's pickup PIN (verified on the backend: hashed, 5 attempts, 30-second lockout, single use) or manually.
+- The code is `CLF2.<random handle>.<expiry>.<HMAC signature>`. It holds no personal data and no database keys. A forged or altered code is rejected before any lookup.
+- Expired, revoked, already used, forged and tampered codes are all refused, and every refusal is audited.
+- The code is never stored in a message, notification, inbox preview or e-mail. Only the claimant receives it, from an authenticated endpoint.
+- Administrators cannot send, scan or confirm on their own claim, or on an item where they hold a claim.
+- Details: `api-design.md` section 20 and `security-design.md` section 12.
 
 ---
 
@@ -496,9 +509,9 @@ Furthermore, internal staff review notes recorded in `claims.review_note` and `c
 
 Email notifications include only the minimum necessary information. They avoid exposing raw item identifiers, internal review rationale, private claim content, or other sensitive details that are not required for the recipient to act on the notification. Resend is treated as a delivery channel rather than a security boundary; the backend remains responsible for maintaining content safety and authorization.
 
-### 7.9 Safe QR Reference Handling (Redemption Deferred)
+### 7.9 Safe QR Handling
 
-QR references contain non-sensitive, cryptographically signed identifiers rather than raw database keys. Possession of a QR code alone does not constitute proof of ownership or claim authority; campus staff must physically verify the claimant's identity. Automated redemption endpoints are deferred from the initial MVP release.
+QR codes contain a random handle, an expiry and an HMAC signature, and nothing else: no raw database keys and no personal data. They are delivered only to the claimant, never to message content, notifications, previews or e-mail. Possession of a code does not establish ownership; staff must check the physical student ID and confirm that they did before the item is released. Scanning is read-only, and the release is a separate, one-time, transactional step.
 
 ### 7.10 Database Transaction Consistency and Concurrency Control
 
@@ -538,7 +551,7 @@ These practices improve responsiveness while preserving the system’s maintaina
 
 ### 9.1 Limitations and Project Scope Decisions
 
-- QR code redemption and scanning workflows are explicitly deferred from the initial MVP release.
+- Camera scanning needs a secure (HTTPS) context and a camera; handheld scanners and pasting the code work everywhere. Proxy pickup and printable release receipts are still Phase 2.
 - The system depends on external services for authentication (Clerk) and email delivery (Resend).
 - Long-term document/photo retention policies and automated purging schedules are operational decisions scheduled for deployment configuration.
 

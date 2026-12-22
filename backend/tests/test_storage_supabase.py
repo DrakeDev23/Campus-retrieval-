@@ -229,3 +229,130 @@ def test_check_storage_explains_a_missing_or_wrong_configuration_without_calling
     assert len(results) == 1 and results[0][0] == "configuration" and not results[0][1] and expected in results[0][2]
     assert maintenance.main(["check-storage"]) == 1
     assert key == "" or key not in capsys.readouterr().out  # the key is never printed
+
+
+# ---- check-storage always tests Supabase; upload cache header ---------------------------------------------
+
+def test_check_storage_tests_supabase_even_in_local_mode_and_writes_nothing_locally(supabase, monkeypatch, tmp_path):
+    local_dir = tmp_path / "local-storage"
+    monkeypatch.setattr(settings, "STORAGE_BACKEND", "local")
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(local_dir))
+    results = maintenance.check_storage()
+    assert [name for name, ok, _ in results if not ok] == []
+    uploads = [path for method, path in supabase.requests if method == "POST" and path.startswith(f"/storage/v1/object/{supabase.bucket}/healthcheck/")]
+    assert len(uploads) == 1  # the test object went to Supabase ...
+    assert supabase.objects == {}  # ... and was removed again
+    assert not local_dir.exists()  # nothing was written to local storage
+
+
+def test_check_storage_cleans_up_in_supabase_when_a_later_check_fails(supabase, monkeypatch, tmp_path):
+    local_dir = tmp_path / "local-storage"
+    monkeypatch.setattr(settings, "STORAGE_BACKEND", "local")
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(local_dir))
+
+    def broken_signing(key):
+        raise storage.StorageUnavailable("sign failed")
+
+    monkeypatch.setattr(storage, "supabase_presigned_get_url", broken_signing)
+    results = maintenance.check_storage()
+    assert ("storage reachable", False, "StorageUnavailable") in results
+    assert supabase.objects == {}  # removed from Supabase by the cleanup, not left behind
+    assert not local_dir.exists()
+
+
+def test_uploads_are_cached_privately_for_less_than_a_signed_url_lives(supabase):
+    storage.put_object("items/x/a.png", storage.ValidatedImage(png_bytes(), "image/png", "png", None))
+    assert supabase.objects["items/x/a.png"].cache_control == "private, max-age=300"
+    assert 300 < settings.PRESIGNED_URL_TTL_SECONDS
+
+
+# ---- deletion is proven with a fresh signed URL; no signed URLs in logs ------------------------------------
+
+def test_a_stale_cdn_copy_of_the_old_signed_url_does_not_fail_the_deletion_check(supabase):
+    supabase.stale_cdn = True  # like the real Supabase CDN: the URL signed before the delete keeps answering 200
+    results = maintenance.check_storage()
+    assert [name for name, ok, _ in results if not ok] == []
+    deletion = next(r for r in results if r[0] == "deleted object is no longer served")
+    assert deletion[1] is True and deletion[2] == "fresh signed URL refused: HTTP 400"
+    assert supabase.objects == {}
+
+
+def test_the_deletion_check_fails_when_the_object_survives_and_cleanup_retries(supabase, monkeypatch, caplog):
+    calls = []
+
+    def delete_that_does_nothing(key):
+        calls.append(key)  # Supabase answered OK but the object is still there
+
+    monkeypatch.setattr(storage, "supabase_delete_object_strict", delete_that_does_nothing)
+    results = maintenance.check_storage()
+    deletion = next(r for r in results if r[0] == "deleted object is no longer served")
+    assert deletion[1] is False and "still exists" in deletion[2]
+    assert len(calls) == 2  # the check's delete, then the cleanup's retry because deletion was not confirmed
+
+
+def test_cleanup_logs_the_key_but_never_a_url_when_it_cannot_delete(supabase, monkeypatch, caplog):
+    import logging
+
+    caplog.set_level(logging.ERROR, logger="app.maintenance")
+
+    def failing_delete(key):
+        raise storage.StorageUnavailable("delete failed")
+
+    monkeypatch.setattr(storage, "supabase_delete_object_strict", failing_delete)
+    results = maintenance.check_storage()
+    assert ("storage reachable", False, "StorageUnavailable") in results
+    errors = [r.getMessage() for r in caplog.records if r.name == "app.maintenance"]
+    assert len(errors) == 1 and "healthcheck/" in errors[0] and "token" not in errors[0] and "http" not in errors[0]
+
+
+def _every_log_line(caplog):
+    return [r.getMessage() for r in caplog.records]
+
+
+def test_check_storage_logs_no_signed_urls_or_tokens(supabase, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)  # even if someone turns logging all the way up
+    logging.getLogger("httpx").setLevel(logging.NOTSET)
+    results = maintenance.check_storage()
+    assert [name for name, ok, _ in results if not ok] == []
+    lines = _every_log_line(caplog)
+    tokens = list(supabase.tokens)
+    assert tokens, "the check signed at least one URL"
+    for line in lines:
+        assert "token=" not in line and "eyJ" not in line, line
+        assert not any(t in line for t in tokens), line
+    assert all("?" not in d for _, _, d in results)  # the printed details never contain a URL
+
+
+def test_httpx_request_lines_keep_method_path_and_status_but_lose_the_query(caplog):
+    import logging
+
+    from app.core.logging_config import quiet_http_client_logs
+
+    caplog.set_level(logging.DEBUG)
+    quiet_http_client_logs()
+    httpx_logger = logging.getLogger("httpx")
+    httpx_logger.setLevel(logging.DEBUG)  # simulate someone enabling request logs
+    jwt = "eyJhbGciOiJFUzI1NiJ9.eyJ1cmwiOiJidWNrZXQva2V5LnBuZyJ9.c2lnbmF0dXJlc2lnbmF0dXJl"
+    httpx_logger.info('HTTP Request: %s %s "%s %d %s"', "GET", f"https://p.supabase.co/storage/v1/object/sign/b/k.png?token={jwt}", "HTTP/1.1", 200, "OK")
+    line = [r.getMessage() for r in caplog.records if r.name == "httpx"][-1]
+    assert line == 'HTTP Request: GET https://p.supabase.co/storage/v1/object/sign/b/k.png?<redacted> "HTTP/1.1 200 OK"'
+
+
+def test_the_maintenance_command_quiets_http_request_logs(supabase, caplog, monkeypatch):
+    """Starts from an httpx logger with no level and no filter (as in a fresh process), so the test measures what
+    the command itself does, not settings left behind by earlier tests."""
+    import logging
+
+    from app.core.logging_config import RedactUrlSecrets
+
+    httpx_logger = logging.getLogger("httpx")
+    monkeypatch.setattr(httpx_logger, "level", logging.NOTSET)
+    monkeypatch.setattr(httpx_logger, "filters", [f for f in httpx_logger.filters if not isinstance(f, RedactUrlSecrets)])
+    caplog.set_level(logging.INFO)
+
+    assert maintenance.main(["check-storage"]) == 0
+    request_lines = [r.getMessage() for r in caplog.records if r.name == "httpx"]
+    assert request_lines == []  # no per-request lines at all, so no signed URLs
+    assert httpx_logger.getEffectiveLevel() >= logging.WARNING

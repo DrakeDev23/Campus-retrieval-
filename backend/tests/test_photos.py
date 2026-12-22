@@ -140,3 +140,109 @@ def test_students_cannot_see_photos_of_non_active_items(client, h):
     assert client.get(f"/api/v1/items/{item['id']}/photos", headers=h["alice"]).status_code == 404
     assert client.get(f"/api/v1/items/{item['id']}/photos/{photo['id']}", headers=h["alice"]).status_code == 404
     assert client.get(f"/api/v1/items/{item['id']}/photos/{photo['id']}", headers=h["admin"]).status_code == 200
+
+
+# ---- deleting photos from a pending report ----------------------------------------------------------------
+
+def _add_report_photo(client, headers, report_id):
+    r = client.post(f"/api/v1/reports/{report_id}/photos", files={"file": ("p.png", png_bytes(), "image/png")}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _report_with_two_photos(client, h):
+    report = submit_report(client, h["alice"], photo=("a.png", png_bytes(), "image/png")).json()
+    first = report["photos"][0]
+    second = _add_report_photo(client, h["alice"], report["id"])
+    return report, first, second
+
+
+def test_reporter_and_administrator_can_delete_a_photo_from_a_pending_report(client, h, supabase):
+    report, first, second = _report_with_two_photos(client, h)
+    assert first["is_primary"] is True and second["is_primary"] is False
+    url = lambda photo: f"/api/v1/reports/{report['id']}/photos/{photo['id']}"
+
+    assert client.delete(url(second), headers=h["alice"]).status_code == 204  # the reporter, for their own report
+    assert second["s3_object_key"] not in supabase.objects and first["s3_object_key"] in supabase.objects
+
+    third = _add_report_photo(client, h["admin"], report["id"])  # an administrator uploads too ...
+    assert client.delete(url(third), headers=h["admin"]).status_code == 204  # ... and can remove it
+    assert third["s3_object_key"] not in supabase.objects
+    left = client.get(f"/api/v1/reports/{report['id']}", headers=h["alice"]).json()["photos"]
+    assert [p["id"] for p in left] == [first["id"]]
+
+    assert client.delete(url(first), headers=h["admin"]).status_code == 204  # an administrator may remove the reporter's photo
+    assert supabase.objects == {}
+    assert client.get(f"/api/v1/reports/{report['id']}", headers=h["alice"]).json()["photos"] == []
+
+
+def test_deleting_the_primary_report_photo_promotes_the_next_one(client, h):
+    report, first, second = _report_with_two_photos(client, h)
+    assert client.delete(f"/api/v1/reports/{report['id']}/photos/{first['id']}", headers=h["alice"]).status_code == 204
+    photos = client.get(f"/api/v1/reports/{report['id']}", headers=h["alice"]).json()["photos"]
+    assert [(p["id"], p["is_primary"]) for p in photos] == [(second["id"], True)]
+
+
+def test_report_photo_delete_is_limited_to_the_reporter_and_staff(client, h, supabase):
+    report, first, second = _report_with_two_photos(client, h)
+    url = f"/api/v1/reports/{report['id']}/photos/{second['id']}"
+    assert client.delete(url, headers=h["bob"]).status_code == 403  # another student
+    assert client.delete(url).status_code in (401, 403)  # not signed in
+    assert second["s3_object_key"] in supabase.objects
+    assert len(client.get(f"/api/v1/reports/{report['id']}", headers=h["alice"]).json()["photos"]) == 2
+
+
+def test_a_photo_can_only_be_deleted_through_its_own_report(client, h, supabase):
+    mine, mine_photo, _ = _report_with_two_photos(client, h)
+    other = submit_report(client, h["alice"], title="Other report", photo=("b.png", png_bytes(), "image/png")).json()
+    other_photo = other["photos"][0]
+    item = create_item(client, h["admin"])
+    item_photo = client.post(f"/api/v1/items/{item['id']}/photos", files={"file": ("p.png", png_bytes(), "image/png")}, headers=h["admin"]).json()
+
+    for photo_id in (other_photo["id"], item_photo["id"], "00000000-0000-4000-8000-000000000000"):
+        r = client.delete(f"/api/v1/reports/{mine['id']}/photos/{photo_id}", headers=h["admin"])
+        assert r.status_code == 404, photo_id
+    assert other_photo["s3_object_key"] in supabase.objects and item_photo["s3_object_key"] in supabase.objects
+    assert client.delete(f"/api/v1/reports/00000000-0000-4000-8000-000000000000/photos/{mine_photo['id']}", headers=h["admin"]).status_code == 404
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_photos_of_a_decided_report_cannot_be_deleted_here(client, h, supabase, decision):
+    report, first, second = _report_with_two_photos(client, h)
+    assert client.patch(f"/api/v1/reports/{report['id']}/review", json={"decision": decision}, headers=h["admin"]).status_code == 200
+    r = client.delete(f"/api/v1/reports/{report['id']}/photos/{second['id']}", headers=h["admin"])
+    assert r.status_code == 409
+    assert second["s3_object_key"] in supabase.objects
+
+
+def test_cancelled_report_keeps_its_photos(client, h, supabase):
+    report, first, second = _report_with_two_photos(client, h)
+    assert client.patch(f"/api/v1/reports/{report['id']}/cancel", headers=h["alice"]).status_code == 200
+    assert client.delete(f"/api/v1/reports/{report['id']}/photos/{second['id']}", headers=h["alice"]).status_code == 409
+    assert second["s3_object_key"] in supabase.objects
+
+
+def test_report_photo_delete_is_audited_and_keeps_the_object_when_the_commit_fails(client, h, supabase, caplog, monkeypatch):
+    import logging
+
+    from sqlalchemy.orm import Session as OrmSession
+
+    report, first, second = _report_with_two_photos(client, h)
+    caplog.set_level(logging.INFO, logger="app.audit")
+    boom = {"on": True}
+    real_commit = OrmSession.commit
+
+    def failing_commit(self):
+        if boom["on"]:
+            raise RuntimeError("database went away")
+        return real_commit(self)
+
+    monkeypatch.setattr(OrmSession, "commit", failing_commit)
+    with pytest.raises(RuntimeError):
+        client.delete(f"/api/v1/reports/{report['id']}/photos/{second['id']}", headers=h["alice"])
+    assert second["s3_object_key"] in supabase.objects  # the stored file is deleted only after the database change is saved
+    boom["on"] = False
+
+    assert client.delete(f"/api/v1/reports/{report['id']}/photos/{second['id']}", headers=h["alice"]).status_code == 204
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.audit" and "action=report_photo_deleted" in r.getMessage()]
+    assert len(lines) == 1 and f"id={report['id']}" in lines[0] and f"photo_id={second['id']}" in lines[0]

@@ -194,7 +194,7 @@ function ReviewPanel({ reportId, onReviewed }) {
         </div>
       </dl>
 
-      <ReportPhotos report={report} refetchReport={async () => (await query.refetch()).data} />
+      <ReportPhotos report={report} refetchReport={async () => (await query.refetch()).data} canDelete={pending} />
 
       {pending ? (
         <div className="space-y-4 border-t border-slate-100 pt-4">

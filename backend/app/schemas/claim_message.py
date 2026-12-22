@@ -13,4 +13,6 @@ class MessageResponse(ORMModel):
     sender_user_id: uuid.UUID
     sender_role: str
     content: str
+    kind: str = "text"
+    handover_token_id: uuid.UUID | None = None
     created_at: UtcDatetime

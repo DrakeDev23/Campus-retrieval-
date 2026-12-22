@@ -60,3 +60,6 @@ pgdata/
 *.sql
 *.dump
 *.sqlite3
+
+# Photos saved by STORAGE_BACKEND=local (development)
+backend/local-storage/

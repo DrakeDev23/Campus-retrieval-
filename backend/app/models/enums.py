@@ -20,6 +20,13 @@ class ReportStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class LostItemStatus(StrEnum):
+    OPEN = "open"
+    POTENTIAL_MATCH = "potential_match"
+    RECOVERED = "recovered"
+    CLOSED = "closed"
+
+
 class ItemStatus(StrEnum):
     ACTIVE = "active"
     CLAIMED = "claimed"

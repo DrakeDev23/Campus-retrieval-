@@ -21,6 +21,7 @@ PREFIX = "/storage/v1"
 class StoredObject:
     data: bytes
     content_type: str
+    cache_control: str | None = None
 
 
 class FakeSupabase:
@@ -29,6 +30,10 @@ class FakeSupabase:
         self.objects: dict[str, StoredObject] = {}
         self.tokens: dict[str, tuple[str, float]] = {}
         self.requests: list[tuple[str, str]] = []  # (method, path) of every call, never headers or bodies
+        # Simulates Supabase's CDN: once a signed URL has been served, it keeps answering from cache even after the
+        # object is deleted. Off by default; tests that need the real-world behaviour switch it on.
+        self.stale_cdn = False
+        self._cdn_cache: dict[str, StoredObject] = {}
         self.sign_requests: list[dict] = []
         self.clock_offset = 0.0
         self.fail_next: list[tuple[str, int]] = []  # (method, status): make the next matching call fail
@@ -75,9 +80,13 @@ class FakeSupabase:
         if request.method == "GET" and route.startswith(f"/object/sign/{self.bucket}/"):
             key = route[len(f"/object/sign/{self.bucket}/"):]
             token = parse_qs(url.query).get("token", [""])[0]
+            if self.stale_cdn and token in self._cdn_cache:
+                cached = self._cdn_cache[token]
+                return httpx.Response(200, content=cached.data, headers={"content-type": cached.content_type})
             grant = self.tokens.get(token)
             if not grant or grant[0] != key or grant[1] < self.now() or key not in self.objects:
                 return self._error(400, "Invalid or expired signature")
+            self._cdn_cache[token] = self.objects[key]
             return httpx.Response(200, content=self.objects[key].data, headers={"content-type": self.objects[key].content_type})
         if request.method == "GET" and route.startswith(f"/object/public/{self.bucket}/"):
             key = route[len(f"/object/public/{self.bucket}/"):]
@@ -99,7 +108,7 @@ class FakeSupabase:
             key = route[len(bucket_prefix):]
             if key in self.objects and request.headers.get("x-upsert", "false") != "true":
                 return self._error(409, "The resource already exists")
-            self.objects[key] = StoredObject(request.content, request.headers.get("content-type", "application/octet-stream"))
+            self.objects[key] = StoredObject(request.content, request.headers.get("content-type", "application/octet-stream"), request.headers.get("cache-control"))
             return self._json(200, {"Key": f"{self.bucket}/{key}", "Id": secrets.token_hex(8)})
         if request.method == "DELETE" and route == f"/object/{self.bucket}":
             removed = []

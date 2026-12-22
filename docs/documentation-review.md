@@ -209,3 +209,9 @@ All six project specifications have undergone rigorous review and full remediati
 
 ---
 *End of Technical Documentation Audit & Remediation Report.*
+
+---
+
+## Addendum: AUD-CRIT-005 reversed
+
+The finding AUD-CRIT-005 ("Absence of QR Code Redemption and Verification Pipeline") was originally closed by deferring QR redemption. That decision is reversed: QR redemption is now implemented as a two-step flow (read-only scan, then an ID-verified, one-time confirmation), with signed 72-hour tokens sent through the claim message thread. The original remediation text above is kept as the audit record. Current behaviour is described in `api-design.md` section 20, `security-design.md` section 12 and `system-architecture.md` section 4.7. The legacy 6-digit pickup PIN stays behind `PICKUP_PIN_ENABLED` during the transition.

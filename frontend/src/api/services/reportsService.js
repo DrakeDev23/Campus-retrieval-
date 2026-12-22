@@ -40,6 +40,10 @@ export function uploadReportPhoto(reportId, file, { isPrimary } = {}) {
   return apiClient.post(`${reportPath(reportId)}/photos`, { formData });
 }
 
+export function deleteReportPhoto(reportId, photoId) {
+  return apiClient.delete(`${reportPath(reportId)}/photos/${encodeURIComponent(photoId)}`);
+}
+
 export function reviewReport(reportId, { decision, reviewNote, category }) {
   return apiClient.patch(`${reportPath(reportId)}/review`, {
     json: {
