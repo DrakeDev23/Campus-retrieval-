@@ -34,6 +34,9 @@ export default function MyReportsList() {
     mutationFn: (reportId) => cancelReport(reportId),
     onSuccess: () => {
       setCancelling(null);
+      if (query.data?.items?.length === 1 && page > 1) {
+        setPage((p) => p - 1);
+      }
       invalidateKeys(queryClient, queryKeys.users.all, queryKeys.reports.all);
     },
   });
@@ -41,9 +44,9 @@ export default function MyReportsList() {
   return (
     <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6" aria-labelledby="my-reports-heading">
       <div className="pb-4 border-b border-slate-100">
-        <span className={eyebrow}>My reports</span>
+        <span className={eyebrow}>Found items</span>
         <h2 id="my-reports-heading" className="mt-1 text-lg font-bold text-slate-900">
-          Lost and found reports
+          Found item reports
         </h2>
       </div>
       <div className="mt-4">
@@ -61,8 +64,8 @@ export default function MyReportsList() {
       </div>
       <ConfirmDialog
         open={Boolean(cancelling)}
-        title="Cancel this report?"
-        confirmLabel="Cancel report"
+        title="Cancel and delete this report?"
+        confirmLabel="Delete report"
         cancelLabel="Keep it"
         tone="danger"
         busy={cancel.isPending}
@@ -72,7 +75,7 @@ export default function MyReportsList() {
           cancel.reset();
         }}
       >
-        <p>“{cancelling?.title}” will be withdrawn from review. This cannot be undone.</p>
+        <p>“{cancelling?.title}” will be withdrawn from review and permanently deleted. This cannot be undone.</p>
         <FormError error={cancel.error} />
       </ConfirmDialog>
     </section>
@@ -80,13 +83,13 @@ export default function MyReportsList() {
 }
 
 function Body({ query, onCancel }) {
-  if (query.isPending) return <LoadingState label="Loading your reports..." />;
+  if (query.isPending) return <LoadingState label="Loading your reports..." variant="rows" />;
   if (query.isError) return <ErrorState error={query.error} onRetry={query.refetch} />;
   const reports = query.data.items;
   if (reports.length === 0) {
     return (
       <p className="text-sm text-slate-600">
-        You haven&apos;t submitted any reports yet.
+        You haven&apos;t reported any found items yet.
       </p>
     );
   }

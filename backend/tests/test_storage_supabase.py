@@ -59,6 +59,7 @@ def test_signed_urls_for_many_photos_use_one_request(client, h, supabase):
     item = create_item(client, h["admin"])
     for _ in range(3):
         client.post(f"{API}/items/{item['id']}/photos", files={"file": ("p.png", png_bytes(), "image/png")}, headers=h["admin"])
+    storage.signed_urls.clear()
     supabase.sign_requests.clear()
     photos = client.get(f"{API}/items/{item['id']}/photos", headers=h["admin"]).json()
     assert len(photos) == 3 and len(supabase.sign_requests) == 1 and len(supabase.sign_requests[0]["paths"]) == 3
@@ -68,6 +69,7 @@ def test_search_signs_all_primary_photos_in_one_request(client, h, supabase):
     for index in range(3):
         item = create_item(client, h["admin"], title=f"Item {index}")
         client.post(f"{API}/items/{item['id']}/photos", files={"file": ("p.png", png_bytes(), "image/png")}, headers=h["admin"])
+    storage.signed_urls.clear()
     supabase.sign_requests.clear()
     listed = client.get(f"{API}/items", headers=h["alice"]).json()["items"]
     assert len(listed) == 3 and all(i["primary_photo"]["presigned_url"] for i in listed) and len(supabase.sign_requests) == 1
@@ -76,6 +78,7 @@ def test_search_signs_all_primary_photos_in_one_request(client, h, supabase):
 def test_catalog_still_loads_when_photo_signing_is_down(client, h, supabase):
     item = create_item(client, h["admin"])
     client.post(f"{API}/items/{item['id']}/photos", files={"file": ("p.png", png_bytes(), "image/png")}, headers=h["admin"])
+    storage.signed_urls.clear()
     supabase.fail_next.append(("POST", 500))
     r = client.get(f"{API}/items", headers=h["alice"])
     assert r.status_code == 200 and r.json()["items"][0]["primary_photo"] is None
@@ -84,6 +87,7 @@ def test_catalog_still_loads_when_photo_signing_is_down(client, h, supabase):
 def test_photo_endpoints_answer_503_when_signing_is_down(client, h, supabase):
     item = create_item(client, h["admin"])
     client.post(f"{API}/items/{item['id']}/photos", files={"file": ("p.png", png_bytes(), "image/png")}, headers=h["admin"])
+    storage.signed_urls.clear()
     supabase.fail_next.append(("POST", 500))
     assert client.get(f"{API}/items/{item['id']}/photos", headers=h["admin"]).status_code == 503
 

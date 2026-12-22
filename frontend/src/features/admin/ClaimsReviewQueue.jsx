@@ -23,7 +23,7 @@ export default function ClaimsReviewQueue() {
     placeholderData: keepPreviousData,
   });
 
-  if (query.isPending) return <LoadingState label="Loading items with pending claims..." />;
+  if (query.isPending) return <LoadingState label="Loading items with pending claims..." variant="rows" />;
   if (query.isError) return <ErrorState error={query.error} onRetry={query.refetch} />;
   if (query.data.items.length === 0) {
     return <EmptyState title="No claims waiting" message="Items with pending claims appear here. Competing claims are reviewed side by side." />;

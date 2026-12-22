@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { ROLE } from './constants/enums';
 import { ROUTES } from './routes/paths';
@@ -6,36 +6,41 @@ import { RequireAuth, RequireRole, RoleHomeRedirect } from './auth/guards';
 import PublicLayout from './components/app/PublicLayout';
 import AppLayout from './components/app/AppLayout';
 import HomePage from './features/home/HomePage';
-import HowItWorksPage from './pages/HowItWorksPage';
-import NotFoundPage from './pages/NotFoundPage';
-import SignInPage from './features/auth/SignInPage';
-import SignUpPage from './features/auth/SignUpPage';
-import AdminLoginPage from './features/auth/AdminLoginPage';
-import AdminInvitePage from './features/auth/AdminInvitePage';
-import AdministratorsPage from './features/admin/AdministratorsPage';
-import StudentHomePage from './features/home/StudentHomePage';
-import AdminHomePage from './features/admin/AdminHomePage';
-import ItemSearchPage from './features/items/ItemSearchPage';
-import ItemDetailPage from './features/items/ItemDetailPage';
-import ClaimItemPage from './features/claims/ClaimItemPage';
-import ClaimDetailPage from './features/claims/ClaimDetailPage';
-import ClaimChatPage from './features/messages/ClaimChatPage';
-import MessagesPage from './features/messages/MessagesPage';
-import SettingsPage from './features/settings/SettingsPage';
-import ReportFormPage from './features/reports/ReportFormPage';
-import ReportDetailPage from './features/reports/ReportDetailPage';
-import MyReportsPage from './features/reports/MyReportsPage';
-import ItemCreatePage from './features/admin/ItemCreatePage';
-import AdminItemPage from './features/admin/AdminItemPage';
-import AdminItemClaimsPage from './features/admin/AdminItemClaimsPage';
-import LostItemsPage from './features/lostItems/LostItemsPage';
-import LostItemFormPage from './features/lostItems/LostItemFormPage';
-import LostItemDetailPage from './features/lostItems/LostItemDetailPage';
-import AdminLostItemsPage from './features/lostItems/AdminLostItemsPage';
-import AdminLostItemPage from './features/lostItems/AdminLostItemPage';
+import { lazyPage } from './routes/lazyPage';
+import PageLoader from './components/feedback/PageLoader';
+
+// The landing page and the shells load at once; every other page is its own file, fetched when it is first opened.
+const HowItWorksPage = lazyPage(() => import('./pages/HowItWorksPage'));
+const NotFoundPage = lazyPage(() => import('./pages/NotFoundPage'));
+const SignInPage = lazyPage(() => import('./features/auth/SignInPage'));
+const SignUpPage = lazyPage(() => import('./features/auth/SignUpPage'));
+const AdminLoginPage = lazyPage(() => import('./features/auth/AdminLoginPage'));
+const AdminInvitePage = lazyPage(() => import('./features/auth/AdminInvitePage'));
+const AdministratorsPage = lazyPage(() => import('./features/admin/AdministratorsPage'));
+const StudentHomePage = lazyPage(() => import('./features/home/StudentHomePage'));
+const AdminHomePage = lazyPage(() => import('./features/admin/AdminHomePage'));
+const ItemSearchPage = lazyPage(() => import('./features/items/ItemSearchPage'));
+const ItemDetailPage = lazyPage(() => import('./features/items/ItemDetailPage'));
+const ClaimItemPage = lazyPage(() => import('./features/claims/ClaimItemPage'));
+const ClaimDetailPage = lazyPage(() => import('./features/claims/ClaimDetailPage'));
+const ClaimChatPage = lazyPage(() => import('./features/messages/ClaimChatPage'));
+const MessagesPage = lazyPage(() => import('./features/messages/MessagesPage'));
+const SettingsPage = lazyPage(() => import('./features/settings/SettingsPage'));
+const ReportFormPage = lazyPage(() => import('./features/reports/ReportFormPage'));
+const ReportDetailPage = lazyPage(() => import('./features/reports/ReportDetailPage'));
+const MyReportsPage = lazyPage(() => import('./features/reports/MyReportsPage'));
+const ItemCreatePage = lazyPage(() => import('./features/admin/ItemCreatePage'));
+const AdminItemPage = lazyPage(() => import('./features/admin/AdminItemPage'));
+const AdminItemClaimsPage = lazyPage(() => import('./features/admin/AdminItemClaimsPage'));
+const LostItemsPage = lazyPage(() => import('./features/lostItems/LostItemsPage'));
+const LostItemFormPage = lazyPage(() => import('./features/lostItems/LostItemFormPage'));
+const LostItemDetailPage = lazyPage(() => import('./features/lostItems/LostItemDetailPage'));
+const AdminLostItemsPage = lazyPage(() => import('./features/lostItems/AdminLostItemsPage'));
+const AdminLostItemPage = lazyPage(() => import('./features/lostItems/AdminLostItemPage'));
 
 export default function App() {
   return (
+    <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route path={`${ROUTES.signIn}/*`} element={<SignInPage />} />
       <Route path={`${ROUTES.signUp}/*`} element={<SignUpPage />} />
@@ -79,5 +84,6 @@ export default function App() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }

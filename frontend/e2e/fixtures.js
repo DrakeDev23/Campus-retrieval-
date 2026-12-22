@@ -26,6 +26,7 @@ export async function apiAs(clerkUserId) {
   return {
     get: async (path) => json(await ctx.get(path)),
     post: async (path, data) => json(await ctx.post(path, { data })),
+    postForm: async (path, fields) => json(await ctx.post(path, { multipart: fields })),
     patch: async (path, data) => json(await ctx.patch(path, { data })),
     delete: async (path) => json(await ctx.delete(path)),
     upload: async (path, file) => json(await ctx.post(path, { multipart: { file } })),
@@ -50,6 +51,22 @@ export async function createItem(fields = {}) {
 export async function submitClaimApi(clerkUserId, itemId, message = 'It has my initials scratched under the case.') {
   const api = await apiAs(clerkUserId);
   const res = await api.post('claims', { item_id: itemId, claim_message: message });
+  expect(res.status, res.raw).toBe(201);
+  await api.dispose();
+  return res.body;
+}
+
+export async function createLostItemApi(clerkUserId, fields = {}) {
+  const api = await apiAs(clerkUserId);
+  const res = await api.postForm('lost-items', {
+    title: 'Navy Backpack',
+    category: 'bags',
+    description: 'Navy backpack with a red zipper pull.',
+    last_known_location: 'University Library, 2nd floor',
+    date_lost: '2026-01-10',
+    identifying_details: 'Keychain shaped like a fox inside the front pocket.',
+    ...fields,
+  });
   expect(res.status, res.raw).toBe(201);
   await api.dispose();
   return res.body;

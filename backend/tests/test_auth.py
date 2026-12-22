@@ -280,7 +280,7 @@ async def test_unhandled_500_has_cors_headers_for_allowed_origin(env, monkeypatc
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "INTERNAL_ERROR"
     assert response.headers.get_list("access-control-allow-origin") == [ALLOWED_ORIGIN]
-    assert response.headers.get("access-control-allow-credentials") == "true"
+    assert "access-control-allow-credentials" not in response.headers  # Bearer tokens only, no cookies
     assert response.headers.get("vary") == "Origin"
 
 

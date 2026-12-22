@@ -58,5 +58,5 @@ def verify_pickup_pin(
 ):
     response.headers.update(_NO_STORE)
     result, emails = pickup_pin.verify(db, admin, claim_id, body.pin)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return result

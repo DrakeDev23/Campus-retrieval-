@@ -19,11 +19,13 @@ def scaling_warnings(environ=None) -> list[str]:
         workers = int(environ.get("WEB_CONCURRENCY", "1") or "1")
     except ValueError:
         workers = 1
+    if workers > 1 and settings.RATE_LIMIT_BACKEND == "database":
+        return [f"WEB_CONCURRENCY={workers}: queued emails are lost if a worker stops (there is no durable email queue)."]
     if workers > 1:
         return [
             f"WEB_CONCURRENCY={workers}: rate-limit counters are per process, so effective limits are "
-            f"{workers}x higher, and queued emails are lost if a worker stops. Use one worker, or add a shared "
-            "limiter store and a durable email queue first."
+            f"{workers}x higher, and queued emails are lost if a worker stops. Set RATE_LIMIT_BACKEND=database to share "
+            "the counters; there is no durable email queue."
         ]
     return []
 

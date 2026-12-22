@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.pagination import MessageWindow, message_window
 from app.api.v1.endpoints._helpers import queue_emails
 from app.core.database import get_db
 from app.core.rate_limit import user_rate_limit
@@ -17,8 +18,10 @@ router = APIRouter(tags=["Claim messages"])
 
 
 @router.get("/claims/{claim_id}/messages", response_model=list[MessageResponse])
-def list_messages(claim_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return messages.list_messages(db, user, claim_id)
+def list_messages(
+    claim_id: uuid.UUID, window: MessageWindow = Depends(message_window), user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    return messages.list_messages(db, user, claim_id, window)
 
 
 @router.post(
@@ -35,5 +38,5 @@ def post_message(
     db: Session = Depends(get_db),
 ):
     response, emails = messages.post_message(db, user, claim_id, body)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return response

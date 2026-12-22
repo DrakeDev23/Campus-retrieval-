@@ -1,10 +1,10 @@
 import uuid
 from datetime import date
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 
 from app.models.enums import LostItemStatus
-from app.schemas.common import Category, CleanText, ORMModel, RequestModel, UtcDatetime
+from app.schemas.common import Category, CleanText, ORMModel, RequestModel, UtcDatetime, latest_allowed_date
 from app.schemas.user import UserSummary
 
 
@@ -55,9 +55,10 @@ class LostItemAdminResponse(LostItemOwnerResponse):
     closed_at: UtcDatetime | None = None
 
 
-def _not_future(value: date | None) -> None:
-    if value is not None and value > date.today():
+def _not_future(value: date | None) -> date | None:
+    if value is not None and value > latest_allowed_date():
         raise ValueError("date_lost cannot be in the future")
+    return value
 
 
 class LostItemFields(RequestModel):
@@ -70,10 +71,15 @@ class LostItemFields(RequestModel):
     date_lost: date
     identifying_details: CleanText(1, 2000) | None = None
 
-    @model_validator(mode="after")
-    def _date(self):
-        _not_future(self.date_lost)
-        return self
+    @field_validator("date_lost")
+    @classmethod
+    def _date(cls, value: date) -> date:
+        return _not_future(value)
+
+    @field_validator("identifying_details", mode="before")
+    @classmethod
+    def _blank_details(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 class LostItemUpdate(RequestModel):
@@ -84,6 +90,16 @@ class LostItemUpdate(RequestModel):
     date_lost: date | None = None
     identifying_details: CleanText(1, 2000) | None = None  # null clears it
 
+    @field_validator("date_lost")
+    @classmethod
+    def _date(cls, value: date | None) -> date | None:
+        return _not_future(value)
+
+    @field_validator("identifying_details", mode="before")
+    @classmethod
+    def _blank_details(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
+
     @model_validator(mode="after")
     def _check(self):
         if not self.model_fields_set:
@@ -91,7 +107,6 @@ class LostItemUpdate(RequestModel):
         for name in ("title", "category", "description", "last_known_location", "date_lost"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
-        _not_future(self.date_lost)
         return self
 
 

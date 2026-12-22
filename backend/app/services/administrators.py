@@ -34,7 +34,7 @@ from app.schemas.administrators import (
     InviteResult,
 )
 from app.services import clerk_users
-from app.services.common import conflict, not_found, utcnow
+from app.services.common import conflict, limit_lock_wait, lock_row, not_found, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +46,13 @@ def lock_active_administrators(db: Session) -> list[User]:
     """Lock every active administrator row (ordered by id, so concurrent callers cannot deadlock) and
     return them. Anything that could remove an active administrator calls this first and counts the
     result, so two simultaneous requests cannot both remove "the other one"."""
+    limit_lock_wait(db)
     return list(
         db.scalars(
             select(User)
             .where(User.role == Role.ADMINISTRATOR, User.is_active.is_(True), User.deleted_at.is_(None))
             .order_by(User.id)
-            .with_for_update()
+            .with_for_update(key_share=True)  # does not block other rows that only reference an administrator
             .execution_options(populate_existing=True)
         )
     )
@@ -132,7 +133,9 @@ def invite_or_promote(db: Session, actor: User | None, body: AdministratorInvite
     is audited as actor "cli". `send_email=False` records the invitation without asking Clerk to
     e-mail anyone: for a person who already exists in Clerk and only needs to sign in."""
     actor_id = actor.id if actor is not None else "cli"
-    existing = db.scalar(select(User).where(User.email == body.email, User.deleted_at.is_(None)))
+    existing = lock_row(
+        db, select(User).where(User.email == body.email, User.deleted_at.is_(None)).with_for_update(key_share=True).execution_options(populate_existing=True)
+    )
     if existing is not None:
         if existing.role == Role.ADMINISTRATOR:
             raise conflict("This person is already an administrator.")
@@ -193,7 +196,7 @@ def revoke_invitation(db: Session, actor: User, invitation_id: uuid.UUID) -> Non
 def act(db: Session, actor: User, user_id: uuid.UUID, body: AdministratorAction) -> AdministratorResponse:
     # Lock every active administrator first: the count below must not change under us.
     active = lock_active_administrators(db)
-    target = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    target = db.scalar(select(User).where(User.id == user_id).with_for_update(key_share=True).execution_options(populate_existing=True))
     if target is None or target.deleted_at is not None or target.role != Role.ADMINISTRATOR:
         db.rollback()
         raise not_found("administrator", user_id)

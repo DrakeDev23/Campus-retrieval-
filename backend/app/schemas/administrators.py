@@ -5,13 +5,13 @@ from typing import Literal
 from pydantic import AfterValidator
 from typing import Annotated
 
-from app.schemas.common import CleanText, ORMModel, RequestModel, UtcDatetime
+from app.schemas.common import CleanText, ORMModel, RequestModel, UtcDatetime, clean_text
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _email(value: str) -> str:
-    value = value.strip().lower()
+    value = clean_text(value).lower()
     if len(value) > 320 or not _EMAIL.match(value):
         raise ValueError("enter a valid email address")
     return value

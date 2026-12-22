@@ -78,8 +78,10 @@ def encode(handle: str, expires_at: datetime) -> str:
 
 def decode(raw: str) -> str | None:
     """The handle of a genuine code, or None for anything malformed, forged or altered. Constant-time compare."""
-    parts = (raw or "").strip().split(".")
-    if len(parts) != 4 or parts[0] != PREFIX or not parts[2].isdigit() or len(raw) > 300:
+    if not raw or len(raw) > 300 or not raw.isascii():
+        return None
+    parts = raw.strip().split(".")
+    if len(parts) != 4 or parts[0] != PREFIX or not parts[2].isdigit():
         return None
     _, handle, exp, sig = parts
     expected = base64.urlsafe_b64encode(_mac(f"{PREFIX}.{handle}.{exp}")).decode().rstrip("=")

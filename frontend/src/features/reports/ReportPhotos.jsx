@@ -49,7 +49,7 @@ export default function ReportPhotos({ report, refetchReport, canDelete = false 
                 type="button"
                 onClick={() => setDeleting(photo)}
                 aria-label={`Delete photo ${i + 1} of ${report.photos.length}`}
-                className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="touch-target rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               >
                 Delete
               </button>

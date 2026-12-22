@@ -53,7 +53,7 @@ export default function UsersPanel() {
         </Notice>
       )}
       {query.isPending ? (
-        <LoadingState label="Loading users..." />
+        <LoadingState label="Loading users..." variant="rows" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.data.items.length === 0 ? (
@@ -61,7 +61,7 @@ export default function UsersPanel() {
       ) : (
         <>
           <div className="overflow-x-auto bg-white rounded-2xl border border-slate-200">
-            <table className="min-w-full text-sm">
+            <table className="stacked-table min-w-full text-sm">
               <caption className="sr-only">User accounts</caption>
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
@@ -91,11 +91,11 @@ export default function UsersPanel() {
                         <p className="font-medium text-slate-900">{label}</p>
                         <p className="text-xs text-slate-500 break-all">{u.email}</p>
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{ROLE_LABEL[u.role] || u.role}</td>
-                      <td className="px-4 py-3">
+                      <td data-label="Role" className="px-4 py-3 text-slate-700">{ROLE_LABEL[u.role] || u.role}</td>
+                      <td data-label="Status" className="px-4 py-3">
                         <StatusBadge tone={u.is_active ? 'green' : 'red'}>{u.is_active ? 'Active' : 'Deactivated'}</StatusBadge>
                       </td>
-                      <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatTimestamp(u.created_at)}</td>
+                      <td data-label="Joined" className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatTimestamp(u.created_at)}</td>
                       <td className="px-4 py-3 text-right">
                         {u.id === me.id ? (
                           <span className="text-xs text-slate-500">You</span>

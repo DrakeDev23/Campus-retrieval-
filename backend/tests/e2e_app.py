@@ -43,6 +43,7 @@ FIXTURE_USERS = {
 settings.DATABASE_URL = DATABASE_URL
 settings.RATE_LIMIT_ENABLED = os.environ.get("E2E_RATE_LIMIT", "false") == "true"
 settings.RESEND_API_KEY = ""
+settings.CLERK_SECRET_KEY = ""  # never the real Clerk account from backend/.env
 
 from app.core import database  # noqa: E402
 from app.core.clerk_auth import get_clerk_user_id  # noqa: E402

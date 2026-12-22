@@ -82,4 +82,4 @@ def test_jpeg_and_webp_round_trip(client, h):
     assert submit_report(client, h["alice"], photo=("a.jpg", jpeg_bytes(), "image/jpeg")).status_code == 201
     buffer = io.BytesIO()
     Image.new("RGB", (4, 4)).save(buffer, format="WEBP")
-    assert submit_report(client, h["alice"], photo=("a.webp", buffer.getvalue(), "image/webp")).status_code == 201
+    assert submit_report(client, h["alice"], title="Second bottle", photo=("a.webp", buffer.getvalue(), "image/webp")).status_code == 201

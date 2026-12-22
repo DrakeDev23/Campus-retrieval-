@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { listReports } from '../../api/services/reportsService';
@@ -24,6 +24,11 @@ export default function AdminHomePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const current = TABS.find((t) => t.id === searchParams.get('tab')) || TABS[0];
   const { Panel } = current;
+
+  // The tab bar scrolls sideways on phones; keep the selected tab in view.
+  useEffect(() => {
+    document.getElementById(`admin-tab-${current.id}`)?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [current.id]);
 
   const reportsQuery = useQuery({
     queryKey: queryKeys.reports.list({ status: REPORT_STATUS.PENDING_REVIEW, page: 1, pageSize: 1 }),
@@ -65,7 +70,7 @@ export default function AdminHomePage() {
 
       
       {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- focus is managed on the tabs (roving tabindex) */}
-      <div role="tablist" aria-label="Admin sections" className="flex flex-wrap gap-2 border-b-2 border-slate-200" onKeyDown={onKeyDown}>
+      <div role="tablist" aria-label="Admin sections" className="-mx-4 flex gap-1 overflow-x-auto border-b-2 border-slate-200 px-4 sm:mx-0 sm:flex-wrap sm:gap-2 sm:px-0" onKeyDown={onKeyDown}>
         {TABS.map((tab) => {
           const selected = tab.id === current.id;
           const count = tab.countKey ? counts[tab.countKey] : null;
@@ -81,7 +86,7 @@ export default function AdminHomePage() {
               aria-controls={`admin-panel-${tab.id}`}
               tabIndex={selected ? 0 : -1}
               onClick={() => setSearchParams({ tab: tab.id })}
-              className={`-mb-0.5 px-5 py-3 text-sm font-bold border-b-2 rounded-t-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
+              className={`-mb-0.5 shrink-0 whitespace-nowrap px-4 sm:px-5 py-3 text-sm font-bold border-b-2 rounded-t-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                 selected 
                   ? 'border-blue-700 bg-blue-50/50 text-blue-900' 
                   : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'

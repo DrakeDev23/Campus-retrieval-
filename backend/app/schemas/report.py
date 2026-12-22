@@ -1,10 +1,10 @@
 import uuid
 from datetime import date
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 
 from app.models.enums import ReportStatus, ReportType, ReviewDecision
-from app.schemas.common import Category, CleanText, ORMModel, RequestModel, UtcDatetime
+from app.schemas.common import Category, CleanText, ORMModel, RequestModel, UtcDatetime, latest_allowed_date
 from app.schemas.user import UserSummary
 from app.schemas.photo import PhotoResponse
 
@@ -43,11 +43,12 @@ class ReportFields(RequestModel):
     reported_date: date
     category: Category | None = None
 
-    @model_validator(mode="after")
-    def _date_not_in_future(self):
-        if self.reported_date > date.today():
+    @field_validator("reported_date")
+    @classmethod
+    def _date_not_in_future(cls, value: date) -> date:
+        if value > latest_allowed_date():
             raise ValueError("reported_date cannot be in the future")
-        return self
+        return value
 
 
 class ReportUpdate(RequestModel):
@@ -57,6 +58,13 @@ class ReportUpdate(RequestModel):
     reported_date: date | None = None
     category: Category | None = None
 
+    @field_validator("reported_date")
+    @classmethod
+    def _date_not_in_future(cls, value: date | None) -> date | None:
+        if value is not None and value > latest_allowed_date():
+            raise ValueError("reported_date cannot be in the future")
+        return value
+
     @model_validator(mode="after")
     def _check(self):
         if not self.model_fields_set:
@@ -64,8 +72,6 @@ class ReportUpdate(RequestModel):
         for name in ("title", "description", "location", "reported_date"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
-        if self.reported_date and self.reported_date > date.today():
-            raise ValueError("reported_date cannot be in the future")
         return self
 
 

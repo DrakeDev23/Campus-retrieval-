@@ -55,7 +55,7 @@ export default function ItemFilters({ search, onChange, onClear }) {
             placeholder="e.g. wallet, calculator, hoodie"
             className={fieldClass}
           />
-          <button type="submit" className="shrink-0 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+          <button type="submit" className="touch-target shrink-0 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
             Search
           </button>
         </div>
@@ -67,7 +67,7 @@ export default function ItemFilters({ search, onChange, onClear }) {
           aria-expanded={mobileFiltersOpen}
           aria-controls={`${id}-filter-panel`}
           onClick={() => setMobileFiltersOpen((open) => !open)}
-          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="touch-target inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <span>{mobileFiltersOpen ? 'Hide filters' : 'Filters'}</span>
           {activeFilterCount > 0 && (
@@ -80,7 +80,7 @@ export default function ItemFilters({ search, onChange, onClear }) {
           <button
             type="button"
             onClick={onClear}
-            className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+            className="touch-target px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
           >
             Clear all
           </button>
@@ -148,7 +148,7 @@ export default function ItemFilters({ search, onChange, onClear }) {
         type="button"
         onClick={onClear}
         disabled={!filtered}
-        className="hidden md:inline-flex px-3 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
+        className="touch-target hidden md:inline-flex items-center px-3 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
       >
         Clear
       </button>

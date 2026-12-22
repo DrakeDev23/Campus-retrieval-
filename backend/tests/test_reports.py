@@ -29,6 +29,20 @@ def test_future_reported_date_is_rejected(client, h):
     assert submit_report(client, h["alice"], reported_date="2999-01-01").status_code == 422
 
 
+def test_future_reported_date_error_is_attached_to_the_date_field(client, h, monkeypatch):
+    from datetime import date
+
+    from app.schemas import report
+
+    monkeypatch.setattr(report, "latest_allowed_date", lambda: date(2026, 12, 23))
+    assert submit_report(client, h["alice"], reported_date="2026-12-23").status_code == 201
+    bad = submit_report(client, h["alice"], reported_date="2026-12-24")
+    assert bad.status_code == 422
+    assert bad.json()["error"]["details"]["fields"] == [
+        {"field": "reported_date", "message": "reported_date cannot be in the future"}
+    ]
+
+
 def test_unauthenticated_request_is_401(client):
     assert submit_report(client, {}).status_code == 401
 
@@ -56,8 +70,9 @@ def test_owner_can_edit_and_cancel_pending_report(client, h):
     assert client.patch(url, json={"title": "Navy bottle"}, headers=h["alice"]).json()["title"] == "Navy bottle"
     assert client.patch(f"{url}/cancel", headers=h["admin"]).status_code == 403
     assert client.patch(f"{url}/cancel", headers=h["alice"]).json()["report_status"] == "cancelled"
-    assert client.patch(f"{url}/cancel", headers=h["alice"]).status_code == 409
-    assert client.patch(url, json={"title": "Late edit"}, headers=h["alice"]).status_code == 409
+    assert client.get("/api/v1/users/me/reports", headers=h["alice"]).json()["total"] == 0
+    assert client.patch(f"{url}/cancel", headers=h["alice"]).status_code == 404
+    assert client.patch(url, json={"title": "Late edit"}, headers=h["alice"]).status_code == 404
 
 
 def test_owner_adds_photos_to_pending_report(client, h):

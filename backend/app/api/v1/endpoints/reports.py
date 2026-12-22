@@ -19,6 +19,9 @@ from app.schemas.report import ReportAdminResponse, ReportFields, ReportResponse
 from app.services import photos, reports, storage
 
 router = APIRouter(tags=["Reports"])
+_list_limit = Depends(user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE"))
+_admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
+_change_limit = Depends(user_rate_limit("report_change", "RATE_LIMIT_WRITE_PER_MINUTE"))
 ReportOut = ReportAdminResponse | ReportResponse
 
 
@@ -28,7 +31,7 @@ ReportOut = ReportAdminResponse | ReportResponse
     response_model=ReportOut,
     dependencies=[Depends(user_rate_limit("report", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
 )
-async def submit_report(
+def submit_report(
     background: BackgroundTasks,
     report_type: str = Form(...),
     title: str = Form(...),
@@ -45,16 +48,16 @@ async def submit_report(
         {"report_type": report_type, "title": title, "description": description, "location": location,
          "reported_date": reported_date, "category": category or None},
     )
-    image = await optional_image(photo)
+    image = optional_image(photo)
     try:
         report, emails = reports.create(db, user, fields, image)
     except storage.StorageUnavailable:
         raise storage.storage_unavailable() from None
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return reports.to_response(db, report, user)
 
 
-@router.get("/reports", response_model=Page)
+@router.get("/reports", response_model=Page, dependencies=[_list_limit])
 def report_queue(
     report_status: ReportStatus | None = Query(None, alias="status"),
     report_type: ReportType | None = None,
@@ -71,12 +74,12 @@ def get_report(report_id: uuid.UUID, user: User = Depends(get_current_user), db:
     return reports.to_response(db, reports.get_for(db, user, report_id), user)
 
 
-@router.patch("/reports/{report_id}", response_model=ReportOut)
+@router.patch("/reports/{report_id}", response_model=ReportOut, dependencies=[_change_limit])
 def update_report(report_id: uuid.UUID, body: ReportUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return reports.to_response(db, reports.update(db, user, report_id, body), user)
 
 
-@router.patch("/reports/{report_id}/cancel", response_model=ReportOut)
+@router.patch("/reports/{report_id}/cancel", response_model=ReportOut, dependencies=[_change_limit])
 def cancel_report(report_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return reports.to_response(db, reports.cancel(db, user, report_id), user)
 
@@ -87,7 +90,7 @@ def cancel_report(report_id: uuid.UUID, user: User = Depends(get_current_user), 
     response_model=PhotoResponse,
     dependencies=[Depends(user_rate_limit("upload", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
 )
-async def add_report_photo(
+def add_report_photo(
     report_id: uuid.UUID,
     file: UploadFile = File(...),
     is_primary: bool | None = Form(None),
@@ -95,7 +98,7 @@ async def add_report_photo(
     db: Session = Depends(get_db),
 ):
     reports.get_for(db, user, report_id)
-    image = await storage.read_validated_image(file)
+    image = storage.read_validated_image(file)
     try:
         photo = reports.add_photo(db, user, report_id, image, is_primary)
     except storage.StorageUnavailable:
@@ -103,13 +106,13 @@ async def add_report_photo(
     return photos.to_response(photo)
 
 
-@router.delete("/reports/{report_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/reports/{report_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_change_limit])
 def delete_report_photo(report_id: uuid.UUID, photo_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     reports.delete_photo(db, user, report_id, photo_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.patch("/reports/{report_id}/review", response_model=ReportAdminResponse)
+@router.patch("/reports/{report_id}/review", response_model=ReportAdminResponse, dependencies=[_admin_limit])
 def review_report(
     report_id: uuid.UUID,
     body: ReportReview,
@@ -118,5 +121,5 @@ def review_report(
     db: Session = Depends(get_db),
 ):
     report, _item, emails = reports.review(db, admin, report_id, body)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return reports.to_response(db, report, admin)

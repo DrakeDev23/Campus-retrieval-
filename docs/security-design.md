@@ -825,7 +825,14 @@ Beyond size, magic-byte and declared-type checks: images are fully decoded and r
 
 ### 20.4 Concurrency
 
-Item row locks have a bounded wait (`LOCK_TIMEOUT_SECONDS`); a timed-out request returns 409 with a "refresh" message. Test: `backend/tests/test_postgres.py::test_lock_timeout_gives_409_asking_the_admin_to_refresh` (needs PostgreSQL).
+Item row locks have a bounded wait (`LOCK_TIMEOUT_SECONDS`); a timed-out request returns 409 with a "refresh" message. One lock order everywhere: account, then item, then claim, report or PIN/QR row.
+
+- **Per-person limits and duplicates.** Creating a claim, report or lost report first locks the person's account row (`common.lock_account`), so parallel requests of one person are counted one after another.
+- **Closing an account** takes the same lock. Nothing can be submitted for an account that is being deleted or deactivated, and an approval that lands during the deletion stops the deletion.
+- **Recovery.** Marking a lost report recovered locks the matched found item; the unique index `uq_lost_item_recovered_match` backs it up.
+- **Uploads** go to storage before any row is locked and without holding a database connection. If the later check refuses the photo, the file is deleted again.
+
+Tests: `backend/tests/test_concurrency.py` (real PostgreSQL). Lock timeout test: `backend/tests/test_postgres.py::test_lock_timeout_gives_409_asking_the_admin_to_refresh` (needs PostgreSQL).
 
 ### 20.5 Content-Security-Policy
 
@@ -840,14 +847,31 @@ The nginx image sends an enforced CSP only when `CONTENT_SECURITY_POLICY` is set
 - **Audit:** `admin_promoted` (with `open_claims`), `admin_demoted`, `admin_deactivated`, `admin_reactivated`, `admin_invited`, `admin_invite_revoked`, `user_deactivated`, `user_reactivated` (student accounts, and `via=users_status`) and `own_claim_refused` lines on `app.audit`, with IDs only. Deactivation through `PATCH /users/{id}/status` is an `app.audit` record like the others; it was a plain log line before.
 - **Residual risks:** an invitation to a wrong address grants admin to whoever owns it until it is revoked or expires (14 days), so the pending list is shown in the Administrators page. The frontend's hidden logo gesture to `/admin/login` is a convenience only.
 
+### 20.5b Rate limits
+
+`core/rate_limit.py`. Every refusal is 429 with `Retry-After`. No key comes from a request header; the address is the peer, or the address a trusted proxy reports (`FORWARDED_ALLOW_IPS`).
+
+| Counted by | Setting (default per minute) | Covers |
+|---|---|---|
+| Address | `RATE_LIMIT_IP_PER_MINUTE` (3000) | Every API request. A flood ceiling, high because a campus shares a few addresses. Always in memory |
+| Address, rejected tokens only | `RATE_LIMIT_AUTH_FAILURES_PER_MINUTE` (60) | Requests with a missing or invalid token. Valid tokens from the same address are not affected |
+| Verified Clerk ID | `RATE_LIMIT_USER_PER_MINUTE` (240) | Everything one account does |
+| Verified Clerk ID | `RATE_LIMIT_PROVISION_PER_MINUTE` (10) | First sign-ins, which call the Clerk API |
+| Account and action | `RATE_LIMIT_SEARCH_PER_MINUTE` (60) | Item and lost-item search, own reports and claims, report queue, users, conversations |
+| Account and action | `RATE_LIMIT_WRITE_PER_MINUTE` (20) | Claims, reports, messages, profile, PIN and QR; one counter per kind |
+| Account and action | `RATE_LIMIT_UPLOAD_PER_MINUTE` (10) | Photo uploads |
+| Account and action | `RATE_LIMIT_ADMIN_PER_MINUTE` (60) | Reviews, item changes, account and administrator changes |
+
+`tests/test_abuse_and_input.py` fails when a write endpoint has no limit of its own.
+
 ### 20.6 Known limitations (not fixed, by design for the MVP)
 
 | Limitation | Effect | Required before |
 |---|---|---|
-| Rate-limit counters are in process memory (`core/rate_limit.py`) | With N workers or replicas the effective limits are N times higher; counters reset on restart | Running more than one API process |
+| Rate-limit counters are in process memory by default (`core/rate_limit.py`) | With N workers or replicas the effective limits are N times higher; counters reset on restart | Running more than one API process: set `RATE_LIMIT_BACKEND=database` |
 | E-mails are sent as in-process background tasks (`services/email.py`) | A restart or crash loses queued mail; failures are retried 3 times and logged | Relying on e-mail for anything time-critical |
 | No audit table for report and item decisions | Audit lines exist only in logs | A requirement to query the audit trail from the application |
 | Animated images keep one frame | Uploaded GIF-like WebP/APNG become still images | Never, unless animation is wanted |
 
-Implementation plan for the first two: a shared limiter backed by Redis (sliding-window keys with TTL, same `check()` interface), and an `email_outbox` table (recipient, subject, text, attempts, `next_attempt_at`) written in the same transaction as the business change and drained by a worker. Neither needs a schema change to the existing tables. `docker-compose.prod.yml` pins one worker and `app.preflight` warns when `WEB_CONCURRENCY` is above 1.
+The shared limiter uses the existing PostgreSQL (`rate_limit_counters`), so no extra service is needed. Implementation plan for the e-mail queue: an `email_outbox` table (recipient, subject, text, attempts, `next_attempt_at`) written in the same transaction as the business change and drained by a worker. `docker-compose.prod.yml` pins one worker and `app.preflight` warns when `WEB_CONCURRENCY` is above 1.
 

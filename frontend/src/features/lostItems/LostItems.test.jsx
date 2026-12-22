@@ -82,11 +82,34 @@ describe('LostItemsPage', () => {
   });
 
   it('lists the student\'s own reports with their status on the My reports tab', async () => {
-    api.listMyLostItems.mockResolvedValue({ items: [report({ is_mine: true, status: 'potential_match' })], total: 1, page: 1, page_size: 12 });
+    api.listMyLostItems.mockResolvedValue({ items: [report({ is_mine: true, status: 'potential_match' })], total: 1, page: 1, page_size: 6 });
     renderWithProviders(<LostItemsPage />, { route: '/lost-items?tab=mine' });
     expect(await screen.findByText('Navy backpack')).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Status: Potential match' })).toBeInTheDocument();
     expect(api.listLostItems).not.toHaveBeenCalled();
+  });
+
+  it('paginates after 6 lost items', async () => {
+    const user = userEvent.setup();
+    api.listLostItems
+      .mockResolvedValueOnce({
+        items: [1, 2, 3, 4, 5, 6].map((i) => report({ id: `l${i}`, title: `Lost item ${i}` })),
+        total: 7,
+        page: 1,
+        page_size: 6,
+      })
+      .mockResolvedValueOnce({
+        items: [report({ id: 'l7', title: 'Lost item 7' })],
+        total: 7,
+        page: 2,
+        page_size: 6,
+      });
+    renderWithProviders(<LostItemsPage />, { route: '/lost-items' });
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Lost item 7')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    expect(api.listLostItems).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 6 }), expect.any(Object));
   });
 });
 
@@ -116,7 +139,12 @@ describe('LostItemFormPage', () => {
     await user.type(screen.getByLabelText(/last known location/i), 'University Library');
     await user.click(screen.getByRole('button', { name: 'Submit report' }));
     await waitFor(() => expect(api.createLostItem).toHaveBeenCalled());
-    expect(api.createLostItem.mock.calls[0][0]).toMatchObject({ title: 'Navy backpack', category: 'bags', lastKnownLocation: 'University Library' });
+    expect(api.createLostItem.mock.calls[0][0]).toMatchObject({
+      title: 'Navy backpack',
+      category: 'bags',
+      lastKnownLocation: 'University Library',
+      identifyingDetails: '',
+    });
     expect(await screen.findByText(/Lost item reported/)).toBeInTheDocument();
   });
 
@@ -130,6 +158,24 @@ describe('LostItemFormPage', () => {
     await user.type(screen.getByLabelText(/last known location/i), 'l');
     await user.click(screen.getByRole('button', { name: 'Submit report' }));
     expect(await screen.findByText('must be at most 255 characters')).toBeInTheDocument();
+  });
+
+  it('shows a server-side date error on the date field', async () => {
+    api.createLostItem.mockRejectedValue(
+      Object.assign(new Error('date_lost cannot be in the future'), {
+        status: 422,
+        details: { fields: [{ field: 'date_lost', message: 'date_lost cannot be in the future' }] },
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<LostItemFormPage />, { route: '/lost-items/new' });
+    await user.type(screen.getByLabelText(/item name/i), 'Navy backpack');
+    await user.selectOptions(screen.getByLabelText(/category/i), 'bags');
+    await user.type(screen.getByLabelText(/^description/i), 'd');
+    await user.type(screen.getByLabelText(/last known location/i), 'l');
+    await user.click(screen.getByRole('button', { name: 'Submit report' }));
+    expect(await screen.findByText('date_lost cannot be in the future')).toBeInTheDocument();
+    expect(screen.getByLabelText(/date lost/i)).toHaveAttribute('aria-invalid', 'true');
   });
 });
 

@@ -17,6 +17,7 @@ import { fieldErrorsFrom } from '../../components/ui/formErrors';
 import { cardPadded, fieldClass, labelClass, linkClass, primaryButton, secondaryButton } from '../../components/ui/styles';
 import { formatCalendarDate } from '../items/format';
 import { ACTIVE_CLAIM_STATUSES, CLAIM_MESSAGE_MAX, CLAIM_MESSAGE_MIN } from './claimRules';
+import { useActiveClaim } from './useActiveClaim';
 
 async function findActiveClaim(itemId) {
   const page = await listMyClaims({ pageSize: PAGINATION.MAX_PAGE_SIZE });
@@ -36,6 +37,7 @@ export default function ClaimItemPage() {
     queryKey: queryKeys.items.detail(itemId),
     queryFn: ({ signal }) => getItem(itemId, { signal }),
   });
+  const activeClaim = useActiveClaim(itemId, true);
 
   const mutation = useMutation({
     mutationFn: () => createClaim({ itemId, claimMessage: message.trim() }),
@@ -63,7 +65,7 @@ export default function ClaimItemPage() {
     </Link>
   );
 
-  if (itemQuery.isPending) return <LoadingState label="Loading item..." />;
+  if (itemQuery.isPending || activeClaim.isPending) return <LoadingState label="Loading item..." />;
   if (itemQuery.isError || mutation.error?.status === 404) {
     const gone = itemQuery.error?.status === 404 || mutation.error?.status === 404;
     return (
@@ -89,6 +91,8 @@ export default function ClaimItemPage() {
   const item = itemQuery.data;
   const trimmed = message.trim().length;
   const fieldError = localError || fieldErrorsFrom(mutation.error).claim_message;
+  const claimed = activeClaim.claim || existingClaim;
+  const hasActiveClaim = Boolean(claimed) || mutation.error?.status === 409;
 
   const submit = (event) => {
     event.preventDefault();
@@ -120,13 +124,13 @@ export default function ClaimItemPage() {
         </p>
       </section>
 
-      {mutation.error?.status === 409 ? (
+      {hasActiveClaim ? (
         <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           <p className="font-semibold">You already have an active claim on this item.</p>
           <p className="mt-1">You can follow it, or message staff, from the claim page.</p>
           <div className="mt-3 flex gap-3">
-            {existingClaim ? (
-              <Link to={claimDetailPath(existingClaim.id)} className={primaryButton}>
+            {claimed ? (
+              <Link to={claimDetailPath(claimed.id)} className={primaryButton}>
                 Open my claim
               </Link>
             ) : (

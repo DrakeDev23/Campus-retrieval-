@@ -61,9 +61,9 @@ export default function LostItemFields({ idPrefix, values, errors, onChange, dis
       </div>
       <Field
         id={id('identifying_details')}
-        label="Additional identifying details"
+        label="Additional identifying details (optional)"
         error={errors.identifying_details}
-        hint={`Optional. Serial number, stickers, scratches, contents. Only you and campus staff can see this. ${values.identifying_details.length}/${LOST_LIMITS.details}`}
+        hint={`Serial number, stickers, scratches, contents. Only you and campus staff can see this. ${values.identifying_details.length}/${LOST_LIMITS.details}`}
       >
         <textarea {...aria('identifying_details')} rows={3} value={values.identifying_details} onChange={set('identifying_details')} maxLength={LOST_LIMITS.details} disabled={disabled} className={fieldClass} />
       </Field>

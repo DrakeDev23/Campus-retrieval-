@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import uuid
+from datetime import date
 
 import pytest
 from alembic import command
@@ -29,6 +30,8 @@ from app.models.claim_status_history import ClaimStatusHistory
 from app.models.item import Item
 from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
+from app.models.lost_item import LostItem
+from app.models.lost_item_message import LostItemMessage
 from app.models.user import User
 from app.schemas.claim import ClaimReview
 from app.services import claims as claim_service
@@ -375,7 +378,7 @@ def test_upgrade_waits_for_the_migration_lock(engine):
     output = proc.communicate(timeout=120)[0]
     assert proc.returncode == 0, output
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0008"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0009"
 
 
 def test_pickup_pin_tables_and_constraints_exist(engine):
@@ -585,13 +588,15 @@ def test_upgrade_keeps_existing_claims_and_pins_and_the_flow_still_works(engine,
         student = User(clerk_user_id="ms", email="ms@campus.edu", role="student")
         db.add_all([admin, student])
         db.flush()
-        item = Item(reported_by_user_id=admin.id, category="phone", title="Phone", item_status="claimed")
-        db.add(item)
-        db.flush()
-        claim = Claim(item_id=item.id, claimant_user_id=student.id, claim_message="mine, really", claim_status="approved")
+        item_id = uuid.uuid4()  # plain SQL: the Item model already has columns that revision 0003 does not
+        db.execute(
+            text("INSERT INTO items (id, reported_by_user_id, category, title, item_status, created_at, updated_at) VALUES (:i, :a, 'phone', 'Phone', 'claimed', now(), now())"),
+            {"i": item_id, "a": admin.id},
+        )
+        claim = Claim(item_id=item_id, claimant_user_id=student.id, claim_message="mine, really", claim_status="approved")
         db.add(claim)
         db.commit()
-        ids = (admin.id, student.id, item.id, claim.id)
+        ids = (admin.id, student.id, item_id, claim.id)
     admin_id, student_id, item_id, claim_id = ids
 
     command.upgrade(cfg, "0004")
@@ -739,6 +744,101 @@ def test_0007_is_additive_keeps_messages_and_can_be_reversed(engine):
         command.upgrade(cfg, "head")
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE items, users CASCADE"))
+
+
+# ---- Lost Items foreign keys (migration 0008) ---------------------------------------------------------
+
+def _lost_item_owner(db, suffix: str) -> User:
+    user = User(clerk_user_id=f"lost-{suffix}", email=f"lost-{suffix}@campus.edu", role="student")
+    db.add(user)
+    db.flush()
+    return user
+
+
+def _lost_item_report(db, user: User, **overrides) -> LostItem:
+    report = LostItem(
+        user_id=user.id,
+        title="Navy Backpack",
+        category="bags",
+        description="Navy backpack with a red zipper pull.",
+        last_known_location="University Library",
+        date_lost=date(2026, 1, 10),
+        **overrides,
+    )
+    db.add(report)
+    db.flush()
+    return report
+
+
+def test_lost_item_user_foreign_key_is_restrict(Session):
+    with Session() as db:
+        owner = _lost_item_owner(db, "restrict-owner")
+        _lost_item_report(db, owner)
+        db.commit()
+        owner_id = owner.id
+    with Session() as db:
+        db.delete(db.get(User, owner_id))
+        with pytest.raises(IntegrityError, match="lost_items_user_id_fkey"):
+            db.commit()
+        db.rollback()
+    with Session() as db:
+        assert db.get(User, owner_id) is not None
+
+
+def test_lost_item_matched_item_foreign_key_sets_null(Session):
+    with Session() as db:
+        admin = User(clerk_user_id="lost-match-admin", email="lost-match-admin@campus.edu", role="administrator")
+        owner = _lost_item_owner(db, "match-owner")
+        db.add(admin)
+        db.flush()
+        item = Item(reported_by_user_id=admin.id, category="bags", title="Found navy backpack", item_status="active")
+        db.add(item)
+        db.flush()
+        report = _lost_item_report(db, owner, matched_item_id=item.id)
+        db.commit()
+        report_id, item_id = report.id, item.id
+    with Session() as db:
+        db.delete(db.get(Item, item_id))
+        db.commit()
+    with Session() as db:
+        assert db.get(LostItem, report_id).matched_item_id is None
+
+
+def test_lost_item_messages_cascade_when_report_is_deleted(Session):
+    with Session() as db:
+        owner = _lost_item_owner(db, "cascade-owner")
+        sender = User(clerk_user_id="lost-cascade-sender", email="lost-cascade-sender@campus.edu", role="administrator")
+        db.add(sender)
+        db.flush()
+        report = _lost_item_report(db, owner)
+        message = LostItemMessage(lost_item_id=report.id, sender_user_id=sender.id, content="Please come to the desk.")
+        db.add(message)
+        db.commit()
+        report_id, message_id = report.id, message.id
+    with Session() as db:
+        db.delete(db.get(LostItem, report_id))
+        db.commit()
+    with Session() as db:
+        assert db.get(LostItemMessage, message_id) is None
+
+
+def test_lost_item_message_sender_foreign_key_is_restrict(Session):
+    with Session() as db:
+        owner = _lost_item_owner(db, "sender-owner")
+        sender = User(clerk_user_id="lost-restrict-sender", email="lost-restrict-sender@campus.edu", role="administrator")
+        db.add(sender)
+        db.flush()
+        report = _lost_item_report(db, owner)
+        db.add(LostItemMessage(lost_item_id=report.id, sender_user_id=sender.id, content="Please come to the desk."))
+        db.commit()
+        sender_id = sender.id
+    with Session() as db:
+        db.delete(db.get(User, sender_id))
+        with pytest.raises(IntegrityError, match="lost_item_messages_sender_user_id_fkey"):
+            db.commit()
+        db.rollback()
+    with Session() as db:
+        assert db.get(User, sender_id) is not None
 
 
 def _approved_world(Session, world):

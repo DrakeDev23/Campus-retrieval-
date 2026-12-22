@@ -24,6 +24,8 @@ from app.services import claims
 from app.services.common import users_by_id
 
 router = APIRouter(tags=["Claims"])
+_admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
+_change_limit = Depends(user_rate_limit("claim_change", "RATE_LIMIT_WRITE_PER_MINUTE"))
 ClaimOut = ClaimAdminResponse | ClaimPublicResponse
 
 
@@ -35,7 +37,7 @@ ClaimOut = ClaimAdminResponse | ClaimPublicResponse
 )
 def submit_claim(body: ClaimCreate, background: BackgroundTasks, student: User = Depends(require_student), db: Session = Depends(get_db)):
     claim, item, emails = claims.create(db, student, body)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return claims.to_response(claim, student, item)
 
 
@@ -45,16 +47,16 @@ def get_claim(claim_id: uuid.UUID, user: User = Depends(get_current_user), db: S
     return claims.to_response(claim, user, db.get(Item, claim.item_id), users_by_id(db, [claim.claimant_user_id]).get(claim.claimant_user_id))
 
 
-@router.patch("/claims/{claim_id}/withdraw", response_model=ClaimPublicResponse)
+@router.patch("/claims/{claim_id}/withdraw", response_model=ClaimPublicResponse, dependencies=[_change_limit])
 def withdraw_claim(claim_id: uuid.UUID, student: User = Depends(require_student), db: Session = Depends(get_db)):
     claim = claims.withdraw(db, student, claim_id)
     return claims.to_response(claim, student, db.get(Item, claim.item_id))
 
 
-@router.patch("/claims/{claim_id}/review", response_model=ClaimReviewResult)
+@router.patch("/claims/{claim_id}/review", response_model=ClaimReviewResult, dependencies=[_admin_limit])
 def review_claim(claim_id: uuid.UUID, body: ClaimReview, background: BackgroundTasks, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     claim, item, competing, emails = claims.review(db, admin, claim_id, body)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     claimant = users_by_id(db, [claim.claimant_user_id]).get(claim.claimant_user_id)
     return ClaimReviewResult(
         claim=claims.to_response(claim, admin, item, claimant),

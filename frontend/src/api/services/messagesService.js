@@ -2,8 +2,9 @@ import { apiClient } from '../index.js';
 
 const messagesPath = (claimId) => `/claims/${encodeURIComponent(claimId)}/messages`;
 
-export function listClaimMessages(claimId, { signal } = {}) {
-  return apiClient.get(messagesPath(claimId), { signal });
+/** The newest messages (at most MESSAGE_WINDOW), or with `before` the ones just older than that message. */
+export function listClaimMessages(claimId, { signal, before } = {}) {
+  return apiClient.get(messagesPath(claimId), { signal, ...(before && { query: { before } }) });
 }
 
 export function sendClaimMessage(claimId, content) {

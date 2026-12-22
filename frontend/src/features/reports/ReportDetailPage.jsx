@@ -8,7 +8,7 @@ import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { homePathForRole } from '../../auth/guards';
 import { REPORT_STATUS, REPORT_TYPE } from '../../constants/enums';
 import { categoryLabel } from '../../constants/catalog';
-import { ADMIN_TAB, adminItemPath, adminTabPath, itemDetailPath } from '../../routes/paths';
+import { ADMIN_TAB, ROUTES, adminItemPath, adminTabPath, itemDetailPath } from '../../routes/paths';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
@@ -85,7 +85,7 @@ export default function ReportDetailPage() {
           </div>
           <h1 className="mt-2 text-2xl font-bold text-slate-900">{report.title}</h1>
         </div>
-        {pending && isOwner && <CancelReport report={report} onCancelled={() => setFlash('Report cancelled.')} />}
+        {pending && isOwner && <CancelReport report={report} onCancelled={() => navigate(ROUTES.myReports, { replace: true })} />}
       </header>
 
       <Outcome report={report} isAdmin={isAdmin} onReview={() => navigate(adminTabPath(ADMIN_TAB.REPORTS), { state: { reportId: report.id } })} />
@@ -167,8 +167,8 @@ function CancelReport({ report, onCancelled }) {
   const [open, setOpen] = useState(false);
   const mutation = useMutation({
     mutationFn: () => cancelReport(report.id),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(queryKeys.reports.detail(report.id), updated);
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: queryKeys.reports.detail(report.id) });
       invalidateKeys(queryClient, queryKeys.reports.all, queryKeys.users.all);
       setOpen(false);
       onCancelled();
@@ -181,8 +181,8 @@ function CancelReport({ report, onCancelled }) {
       </button>
       <ConfirmDialog
         open={open}
-        title="Cancel this report?"
-        confirmLabel="Cancel report"
+        title="Cancel and delete this report?"
+        confirmLabel="Delete report"
         cancelLabel="Keep it"
         tone="danger"
         busy={mutation.isPending}
@@ -193,7 +193,7 @@ function CancelReport({ report, onCancelled }) {
         }}
       >
         <p>
-          “{report.title}” will be withdrawn from review. This cannot be undone; you would need to submit a new report.
+          &ldquo;{report.title}&rdquo; will be withdrawn from review and permanently deleted. This cannot be undone.
         </p>
         <FormError error={mutation.error} />
       </ConfirmDialog>

@@ -4,17 +4,13 @@ import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { useProfilePhoto } from '../../auth/identityContext';
 import Avatar from '../ui/Avatar';
 import ProfilePhotoDialog from './ProfilePhotoDialog';
-import { useNotifications } from '../../hooks/useNotifications';
+import SignOutConfirmDialog from './SignOutConfirmDialog';
 import { ROLE, ROLE_LABEL } from '../../constants/enums';
 import { displayName } from '../../features/home/displayName';
 import { NAVIGATION } from '../../routes/navigation';
 import { ROUTES } from '../../routes/paths';
+import { ACCENT } from './accent';
 import { Camera, LogOut, Menu, Search, X } from './icons';
-
-const ACCENT = {
-  [ROLE.STUDENT]: { solid: 'bg-blue-600', hover: 'hover:bg-blue-700', text: 'text-blue-600', portal: 'Student Portal' },
-  [ROLE.ADMINISTRATOR]: { solid: 'bg-amber-600', hover: 'hover:bg-amber-700', text: 'text-amber-600', portal: 'Admin Portal' },
-};
 
 const focusRing = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
@@ -25,8 +21,8 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
   const name = displayName(user);
   const photo = useProfilePhoto();
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
   const collapsed = layout === 'collapsed';
-  const { unreadCount } = useNotifications();
 
   const navClass = ({ isActive }) =>
     [
@@ -94,33 +90,19 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
         )}
         {links.map((link) => {
           const Icon = link.icon;
-          const unread = link.unreadBadge ? unreadCount : 0;
-          const badgeText = unread > 99 ? '99+' : String(unread);
-          const unreadLabel = unread ? `${link.label}, ${unread} unread` : link.label;
           return (
             <NavLink
               key={link.to}
               to={link.to}
               end={link.end}
               className={navClass}
-              aria-label={collapsed || unread ? unreadLabel : undefined}
-              title={collapsed ? unreadLabel : undefined}
+              aria-label={collapsed ? link.label : undefined}
+              title={collapsed ? link.label : undefined}
             >
               {({ isActive }) => (
                 <>
                   {Icon && <Icon className={`shrink-0 ${collapsed ? 'w-5 h-5' : 'w-4 h-4'} ${isActive ? 'text-white' : 'text-slate-400'}`} />}
                   {!collapsed && <span className="flex-1">{link.label}</span>}
-                  {unread > 0 && (
-                    <span
-                      aria-hidden="true"
-                      data-testid="unread-badge"
-                      className={`min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center ${
-                        collapsed ? 'absolute -top-1 -right-1' : ''
-                      }`}
-                    >
-                      {badgeText}
-                    </span>
-                  )}
                 </>
               )}
             </NavLink>
@@ -133,7 +115,7 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
           <button
             type="button"
             onClick={onToggleCollapse}
-            className={`rounded-full ${focusRing}`}
+            className={`inline-flex shrink-0 rounded-full ${focusRing}`}
             aria-label={`Expand sidebar. Signed in as ${user.email}, ${ROLE_LABEL[role]}`}
             title={`${name} · ${ROLE_LABEL[role]}`}
           >
@@ -141,7 +123,7 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
           </button>
           <button
             type="button"
-            onClick={signOut}
+            onClick={() => setSignOutOpen(true)}
             className={`p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition ${focusRing}`}
             aria-label="Sign out"
             title="Sign out"
@@ -158,7 +140,7 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
                   <button
                     type="button"
                     onClick={() => setPhotoOpen(true)}
-                    className={`group relative rounded-full ${focusRing}`}
+                    className={`group relative inline-flex shrink-0 rounded-full ${focusRing}`}
                     aria-label={photo.url ? 'Change profile photo' : 'Add a profile photo'}
                     title={photo.url ? 'Change profile photo' : 'Add a profile photo'}
                   >
@@ -184,7 +166,7 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
               </div>
               <button
                 type="button"
-                onClick={signOut}
+                onClick={() => setSignOutOpen(true)}
                 className={`p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition shrink-0 ${focusRing}`}
                 aria-label="Sign out"
                 title="Sign out"
@@ -196,6 +178,7 @@ export default function Sidebar({ layout = 'expanded', onToggleCollapse, onClose
         </div>
       )}
       <ProfilePhotoDialog open={photoOpen} onClose={() => setPhotoOpen(false)} name={name} />
+      <SignOutConfirmDialog open={signOutOpen} onConfirm={signOut} onCancel={() => setSignOutOpen(false)} />
     </div>
   );
 }

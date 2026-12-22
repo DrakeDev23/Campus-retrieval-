@@ -18,11 +18,12 @@ from datetime import date
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.api.pagination import MessageWindow
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import api_error
 from app.models.enums import ItemStatus, LostItemStatus
-from app.models.item import _SENSITIVE_CATEGORIES, Item, is_sensitive_category
+from app.models.item import Item, is_sensitive_category
 from app.models.lost_item import ACTIVE_LOST_ITEM_STATUSES, FINAL_LOST_ITEM_STATUSES, LostItem
 from app.models.lost_item_message import LostItemMessage
 from app.models.user import User
@@ -41,7 +42,21 @@ from app.schemas.lost_item import (
 )
 from app.services import email as notifications
 from app.services import photos, privacy, storage
-from app.services.common import conflict, escape_like, forbidden, is_admin, not_found, unprocessable, user_summary, users_by_id, utcnow
+from app.services.common import (
+    conflict,
+    escape_like,
+    forbidden,
+    is_admin,
+    lock_account,
+    lock_row,
+    message_window,
+    not_found,
+    refuse_duplicate,
+    unprocessable,
+    user_summary,
+    users_by_id,
+    utcnow,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +155,7 @@ def _load(db: Session, report_id: uuid.UUID, *, lock: bool = False) -> LostItem:
     stmt = select(LostItem).where(LostItem.id == report_id, LostItem.deleted_at.is_(None))
     if lock:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
-    report = db.scalar(stmt)
+    report = lock_row(db, stmt) if lock else db.scalar(stmt)
     if report is None:
         raise not_found("lost_item", report_id)
     return report
@@ -246,9 +261,9 @@ def list_reports(
             fields.append(LostItem.user_id.in_(people))
         text_match = or_(*fields)
         if not admin:
-            # Free text of other people's ID/wallet/document reports is not searchable, so partial queries cannot
-            # recover digits that are masked in the response. Same rule as the found-item catalog.
-            text_match = and_(or_(LostItem.user_id == viewer.id, LostItem.category.not_in(list(_SENSITIVE_CATEGORIES))), text_match)
+            # Other people's reports match on the masked text only (nothing for ID/wallet/document reports), so
+            # partial queries cannot recover what the response hides. Same rule as the found-item catalog.
+            text_match = or_(and_(LostItem.user_id == viewer.id, text_match), LostItem.search_text.like(pattern, escape="\\"))
         stmt = stmt.where(or_(text_match, LostItem.category.like(pattern, escape="\\")))
     if category:
         stmt = stmt.where(LostItem.category == normalize_category(category))
@@ -263,7 +278,7 @@ def list_reports(
 
 # ---- owner actions ---------------------------------------------------------------------------------------------
 
-def create(db: Session, user: User, fields: LostItemFields, image: storage.ValidatedImage | None) -> LostItem:
+def _check_may_submit(db: Session, user: User, data: dict) -> None:
     active = db.scalar(
         select(func.count()).select_from(LostItem).where(
             LostItem.user_id == user.id, LostItem.status.in_(list(ACTIVE_LOST_ITEM_STATUSES)), LostItem.deleted_at.is_(None)
@@ -271,23 +286,27 @@ def create(db: Session, user: User, fields: LostItemFields, image: storage.Valid
     )
     if active >= settings.MAX_ACTIVE_LOST_ITEMS_PER_USER:
         raise api_error(429, "You have too many active lost-item reports. Close one you no longer need before adding another.")
+    refuse_duplicate(db, LostItem, LostItem.user_id == user.id, LostItem.status.in_(list(ACTIVE_LOST_ITEM_STATUSES)), fields=data)
+
+
+def create(db: Session, user: User, fields: LostItemFields, image: storage.ValidatedImage | None) -> LostItem:
+    """Checked before the upload and again under the account lock, like `reports.create`."""
     data = fields.model_dump()
     data["category"] = normalize_category(data["category"])
-    report = LostItem(user_id=user.id, status=LostItemStatus.OPEN, **data)
+    _check_may_submit(db, user, data)
+    report = LostItem(id=uuid.uuid4(), user_id=user.id, status=LostItemStatus.OPEN, **data)
     with photos.storage_compensation() as uploaded:
-        db.add(report)
-        db.flush()
         if image is not None:
-            _attach_photo(report, image, uploaded)
+            _attach_photo(report, image, photos.upload(db, "lost-items", report.id, image, uploaded))
+        user = lock_account(db, user.id)
+        _check_may_submit(db, user, data)
+        db.add(report)
         db.commit()
     audit.record("lost_item_created", user.id, "lost_item", report.id)
     return report
 
 
-def _attach_photo(report: LostItem, image: storage.ValidatedImage, uploaded: list[str]) -> None:
-    key = storage.build_object_key("lost-items", report.id, image.extension)
-    storage.put_object(key, image)
-    uploaded.append(key)
+def _attach_photo(report: LostItem, image: storage.ValidatedImage, key: str) -> None:
     report.photo_object_key, report.photo_mime_type, report.photo_size_bytes = key, image.mime_type, image.size
 
 
@@ -311,11 +330,13 @@ def close_own(db: Session, viewer: User, report_id: uuid.UUID) -> LostItem:
 
 
 def replace_photo(db: Session, viewer: User, report_id: uuid.UUID, image: storage.ValidatedImage) -> LostItem:
+    _require_open(_owner_only(db, viewer, report_id), "given a new photo")
     with photos.storage_compensation() as uploaded:
+        key = photos.upload(db, "lost-items", report_id, image, uploaded)
         report = _owner_only(db, viewer, report_id)
         _require_open(report, "given a new photo")
         old_key = report.photo_object_key
-        _attach_photo(report, image, uploaded)
+        _attach_photo(report, image, key)
         db.commit()
     if old_key:
         storage.delete_object(old_key)  # after the commit: a failed commit must not leave a row pointing at a deleted object
@@ -351,13 +372,36 @@ def _finish(report: LostItem, status: LostItemStatus, actor: User, note: str | N
 
 def _eligible_found_item(db: Session, report: LostItem, item_id: uuid.UUID) -> Item:
     """A potential match must be a listed (active) found item that someone else reported. It is never claimed,
-    reserved or changed by being pointed at."""
-    item = db.get(Item, item_id)
+    reserved or changed by being pointed at. The row is locked until the pointer is saved, so an item that is being
+    claimed or archived at this moment is seen with its new status."""
+    item = lock_row(db, select(Item).where(Item.id == item_id).with_for_update(read=True).execution_options(populate_existing=True))
     if item is None or item.deleted_at is not None or item.item_status != ItemStatus.ACTIVE:
         raise unprocessable("matched_item_id must be an active found item.")
     if item.reported_by_user_id == report.user_id:
         raise unprocessable("A found item reported by the same student cannot be a match for their lost report.")
     return item
+
+
+def _refuse_second_recovery(db: Session, report: LostItem) -> None:
+    """A found item can be handed back once, so only one report can be recovered with it. The item row lock makes
+    simultaneous recoveries of two reports run one after another; `uq_lost_item_recovered_match` backs it up."""
+    if report.matched_item_id is None:
+        return
+    lock_row(db, select(Item.id).where(Item.id == report.matched_item_id).with_for_update())
+    other = db.scalar(
+        select(LostItem.id).where(
+            LostItem.matched_item_id == report.matched_item_id, LostItem.status == LostItemStatus.RECOVERED, LostItem.id != report.id
+        ).limit(1)
+    )
+    if other is not None:
+        db.rollback()
+        raise api_error(
+            409,
+            "The matched found item was already recovered for another lost report. Reopen this report and choose another match, or close it.",
+            reason="match_already_recovered",
+            resource="lost_item",
+            resource_id=str(other),
+        )
 
 
 def set_status(db: Session, admin: User, report_id: uuid.UUID, body: LostItemStatusUpdate) -> tuple[LostItem, list]:
@@ -380,6 +424,8 @@ def set_status(db: Session, admin: User, report_id: uuid.UUID, body: LostItemSta
         report.matched_item_id = None  # the match did not hold up
     if target == LostItemStatus.RECOVERED and not body.note:
         raise unprocessable("Record how ownership was verified before marking a report as recovered.")
+    if target == LostItemStatus.RECOVERED:
+        _refuse_second_recovery(db, report)
 
     _finish(report, target, admin, body.note)
     db.commit()
@@ -408,11 +454,9 @@ def _message_response(message: LostItemMessage, sender: User | None) -> LostItem
     )
 
 
-def list_messages(db: Session, viewer: User, report_id: uuid.UUID) -> list[LostItemMessageResponse]:
+def list_messages(db: Session, viewer: User, report_id: uuid.UUID, window: MessageWindow = MessageWindow()) -> list[LostItemMessageResponse]:
     report = _owner_or_admin(db, viewer, report_id)
-    rows = list(
-        db.scalars(select(LostItemMessage).where(LostItemMessage.lost_item_id == report.id).order_by(LostItemMessage.created_at, LostItemMessage.id))
-    )
+    rows = message_window(db, LostItemMessage, LostItemMessage.lost_item_id == report.id, window)
     senders = users_by_id(db, (m.sender_user_id for m in rows))
     return [_message_response(m, senders.get(m.sender_user_id)) for m in rows]
 
@@ -442,7 +486,7 @@ def withdraw_for_deleted_user(db: Session, user: User) -> list[str]:
     """Account deletion: hide the user's lost reports, drop their private text and photos. Returns the storage keys to
     delete after the caller commits. Messages stay (staff history); they point at the anonymised account."""
     keys = []
-    for report in db.scalars(select(LostItem).where(LostItem.user_id == user.id, LostItem.deleted_at.is_(None))):
+    for report in db.scalars(select(LostItem).where(LostItem.user_id == user.id, LostItem.deleted_at.is_(None)).order_by(LostItem.id).with_for_update().execution_options(populate_existing=True)):
         if report.status in ACTIVE_LOST_ITEM_STATUSES:
             _finish(report, LostItemStatus.CLOSED, user)
         report.deleted_at = utcnow()

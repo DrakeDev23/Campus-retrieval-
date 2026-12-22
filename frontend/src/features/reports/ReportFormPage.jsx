@@ -10,7 +10,7 @@ import { homePathForRole } from '../../auth/guards';
 import { ROUTES, reportDetailPath } from '../../routes/paths';
 import FormError from '../../components/ui/FormError';
 import PhotoPicker from '../../components/ui/PhotoPicker';
-import { fieldErrorsFrom } from '../../components/ui/formErrors';
+import { DUPLICATE_FLASH, duplicateOf, fieldErrorsFrom } from '../../components/ui/formErrors';
 import { cardPadded, linkClass, primaryButton, secondaryButton } from '../../components/ui/styles';
 import ReportFields from './ReportFields';
 import { localToday, reportCopy, validateReport } from './reportForm';
@@ -50,7 +50,12 @@ function FoundReportForm() {
         state: { flash: 'Report submitted. Staff will review it shortly; you can follow its status here and on your home page.' },
       });
     },
-    onError: (error) => setErrors(fieldErrorsFrom(error)),
+    onError: async (error) => {
+      const existing = duplicateOf(error);
+      if (!existing) return setErrors(fieldErrorsFrom(error));
+      await invalidateKeys(queryClient, queryKeys.reports.all, queryKeys.users.all);
+      return navigate(reportDetailPath(existing), { state: { flash: DUPLICATE_FLASH } });
+    },
   });
 
   const update = (patch) => {

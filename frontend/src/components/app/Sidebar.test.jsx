@@ -6,11 +6,6 @@ import { renderWithProviders } from '../../test/render.jsx';
 const session = vi.hoisted(() => ({ current: null }));
 vi.mock('../../auth/CurrentUserProvider', () => ({ useCurrentUser: () => session.current }));
 
-const notifications = vi.hoisted(() => ({ unread: 0 }));
-vi.mock('../../api/services/notificationsService', () => ({
-  listNotifications: () => Promise.resolve({ unread_count: notifications.unread, items: [] }),
-}));
-
 const { default: Sidebar } = await import('./Sidebar.jsx');
 
 const person = (role, first = 'Alex') => ({
@@ -22,7 +17,6 @@ const person = (role, first = 'Alex') => ({
 
 beforeEach(() => {
   session.current = person('student');
-  notifications.unread = 0;
 });
 
 describe.each([
@@ -67,11 +61,20 @@ describe.each([
     }
   });
 
-  it('signs out from the card', async () => {
+  it('asks for confirmation before signing out from the card', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     renderWithProviders(<Sidebar />);
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(session.current.signOut).toHaveBeenCalled();
+    expect(session.current.signOut).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole('dialog', { name: 'Sign out?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Sign out?' })).toBeNull();
+    expect(session.current.signOut).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Sign out?' })).getByRole('button', { name: 'Sign out' }));
+    expect(session.current.signOut).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the logo link to the app home', () => {
@@ -86,32 +89,10 @@ describe.each([
   });
 });
 
-describe.each([['student'], ['administrator']])('Sidebar Messages link (%s)', (role) => {
-  beforeEach(() => {
-    session.current = person(role);
-  });
-
-  it('links to the inbox without a badge when nothing is unread', async () => {
-    renderWithProviders(<Sidebar />);
-    const link = screen.getByRole('link', { name: 'Messages' });
-    expect(link).toHaveAttribute('href', '/messages');
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByTestId('unread-badge')).toBeNull();
-  });
-
-  it('shows the unread count and announces it', async () => {
-    notifications.unread = 7;
-    renderWithProviders(<Sidebar />);
-    const link = await screen.findByRole('link', { name: 'Messages, 7 unread' });
-    expect(within(link).getByTestId('unread-badge')).toHaveTextContent('7');
-  });
-
-  it('keeps the count and an accessible name when the sidebar is collapsed', async () => {
-    notifications.unread = 120;
-    renderWithProviders(<Sidebar layout="collapsed" />);
-    const link = await screen.findByRole('link', { name: 'Messages, 120 unread' });
-    expect(within(link).getByTestId('unread-badge')).toHaveTextContent('99+');
-  });
+it.each(['student', 'administrator'])('has no Messages link (%s): the bell leads to the inbox', (role) => {
+  session.current = person(role);
+  renderWithProviders(<Sidebar />);
+  expect(screen.queryByRole('link', { name: /messages/i })).toBeNull();
 });
 
 describe.each([['student'], ['administrator']])('Sidebar profile photo (%s)', (role) => {

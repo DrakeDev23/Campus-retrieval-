@@ -28,7 +28,7 @@ def handover_status(claim_id: uuid.UUID, response: Response, user: User = Depend
 def send_handover_qr(claim_id: uuid.UUID, background: BackgroundTasks, response: Response, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     response.headers.update(_NO_STORE)
     result, emails = handover.send(db, admin, claim_id)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return result
 
 
@@ -42,5 +42,5 @@ def scan_handover_qr(body: HandoverScanRequest, response: Response, admin: User 
 def confirm_handover(claim_id: uuid.UUID, body: HandoverConfirm, background: BackgroundTasks, response: Response, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     response.headers.update(_NO_STORE)
     result, emails = handover.confirm(db, admin, claim_id, body.token, body.id_verified)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return result

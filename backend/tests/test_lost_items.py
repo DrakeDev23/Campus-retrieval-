@@ -1,6 +1,7 @@
 """Lost Items workflow: ownership, privacy, validation, status transitions, messages and photos."""
 
 import uuid
+from datetime import date
 
 import pytest
 from sqlalchemy import func, select
@@ -83,6 +84,45 @@ def test_missing_required_field_is_rejected(client, h):
 
 def test_blank_identifying_details_are_stored_as_none(client, h):
     assert lost(client, h["alice"], identifying_details="   ").json()["identifying_details"] is None
+
+
+def test_identifying_details_are_optional_and_can_be_cleared(client, h):
+    omitted = lost(client, h["alice"], identifying_details=None)
+    assert omitted.status_code == 201, omitted.text
+    assert omitted.json()["identifying_details"] is None
+    report = lost(client, h["alice"]).json()
+    url = f"{URL}/{report['id']}"
+    blank = client.patch(url, json={"identifying_details": "   "}, headers=h["alice"])
+    assert blank.status_code == 200 and blank.json()["identifying_details"] is None
+    cleared = client.patch(url, json={"identifying_details": None}, headers=h["alice"])
+    assert cleared.status_code == 200 and cleared.json()["identifying_details"] is None
+
+
+def test_future_date_error_is_attached_to_date_lost_and_timezone_slack_is_allowed(client, h, monkeypatch):
+    from app.schemas import lost_item
+
+    monkeypatch.setattr(lost_item, "latest_allowed_date", lambda: date(2026, 12, 23))
+    assert lost(client, h["alice"], date_lost="2026-12-23").status_code == 201
+    report = lost(client, h["alice"], title="Second backpack", date_lost="2026-12-23").json()
+    for response in (
+        lost(client, h["alice"], date_lost="2026-12-24"),
+        client.patch(f"{URL}/{report['id']}", json={"date_lost": "2026-12-24"}, headers=h["alice"]),
+    ):
+        assert response.status_code == 422
+        assert response.json()["error"]["details"]["fields"] == [
+            {"field": "date_lost", "message": "date_lost cannot be in the future"}
+        ]
+
+
+def test_latest_allowed_date_includes_timezone_slack():
+    from datetime import datetime, timedelta, timezone
+
+    from app.schemas.common import latest_allowed_date
+
+    before = datetime.now(timezone.utc).date() + timedelta(days=1)
+    value = latest_allowed_date()
+    after = datetime.now(timezone.utc).date() + timedelta(days=1)
+    assert value in {before, after}
 
 
 def test_category_is_normalised(client, h):

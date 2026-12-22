@@ -1,13 +1,13 @@
 """Claim submission, review and audit history (implementation-plan.md Phase 9).
 
 Locking: every claim state change locks the item row first (`SELECT ... FOR UPDATE`), then
-the claim rows. One lock order everywhere means approval, withdrawal, new claims and item
+the claim rows. A submission locks the student's own account row before that. One lock order everywhere means approval, withdrawal, new claims and item
 status changes on the same item run one after another, never interleaved.
 """
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ from app.schemas.claim import (
 from app.schemas.common import Page
 from app.services import email as notifications
 from app.services import authz, privacy, qr
-from app.services.common import conflict, forbidden, is_admin, lock_row, not_found, user_summary, users_by_id, utcnow
+from app.services.common import conflict, forbidden, is_admin, lock_account, lock_row, not_found, user_summary, users_by_id, utcnow
 
 COMPETING_CLAIM_NOTE = "Competing claim approved"
 OWN_FOUND_ITEM_MESSAGE = "You reported this found item, so you cannot claim it. Staff will return it to its owner."
@@ -112,6 +112,7 @@ def _lock_item(db: Session, item_id: uuid.UUID) -> Item:
 
 
 def create(db: Session, student: User, body: ClaimCreate) -> tuple[Claim, Item, list]:
+    student = lock_account(db, student.id)  # parallel claims of one student are counted one after another
     item = lock_row(
         db,
         select(Item).where(Item.id == body.item_id, Item.deleted_at.is_(None)).with_for_update().execution_options(populate_existing=True),
@@ -158,11 +159,22 @@ def list_for_user(db: Session, user: User, *, claim_status: ClaimStatus | None, 
     return Page(items=to_responses(db, rows, user), page=page, page_size=page_size, total=total)
 
 
-def list_for_item(db: Session, admin: User, item_id: uuid.UUID) -> list:
+def list_for_item(db: Session, admin: User, item_id: uuid.UUID, *, limit: int = 200, offset: int = 0) -> list:
+    """Claims that need a decision first, then the approved one, then the rest; oldest first within each group."""
     if db.scalar(select(Item.id).where(Item.id == item_id, Item.deleted_at.is_(None))) is None:
         raise not_found("item", item_id)
     rows = list(
-        db.scalars(select(Claim).where(Claim.item_id == item_id, Claim.deleted_at.is_(None)).order_by(Claim.submitted_at, Claim.id))
+        db.scalars(
+            select(Claim)
+            .where(Claim.item_id == item_id, Claim.deleted_at.is_(None))
+            .order_by(
+                case((Claim.claim_status == ClaimStatus.PENDING_REVIEW, 0), (Claim.claim_status == ClaimStatus.APPROVED, 1), else_=2),
+                Claim.submitted_at,
+                Claim.id,
+            )
+            .offset(offset)
+            .limit(limit)
+        )
     )
     return to_responses(db, rows, admin)
 
@@ -183,12 +195,13 @@ def withdraw(db: Session, student: User, claim_id: uuid.UUID) -> Claim:
 
 def withdraw_pending_for_user(db: Session, claimant: User, actor: User, note: str) -> int:
     """Withdraw every pending claim of `claimant` (account deactivation or deletion). Does not
-    commit. Takes each item lock before its claim lock, like every other claim change."""
+    commit. The caller holds the claimant's account lock, so no new claim can appear. Takes each item lock (in id
+    order) before its claim lock, like every other claim change."""
     ids = list(
         db.scalars(
             select(Claim.id).where(
                 Claim.claimant_user_id == claimant.id, Claim.claim_status == ClaimStatus.PENDING_REVIEW, Claim.deleted_at.is_(None)
-            )
+            ).order_by(Claim.item_id)
         )
     )
     withdrawn = 0

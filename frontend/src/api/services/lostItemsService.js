@@ -64,8 +64,8 @@ export function setLostItemStatus(id, { status, matchedItemId, note }) {
   });
 }
 
-export function listLostItemMessages(id, { signal } = {}) {
-  return apiClient.get(`${path(id)}/messages`, { signal });
+export function listLostItemMessages(id, { signal, before } = {}) {
+  return apiClient.get(`${path(id)}/messages`, { signal, ...(before && { query: { before } }) });
 }
 
 export function sendLostItemMessage(id, content) {

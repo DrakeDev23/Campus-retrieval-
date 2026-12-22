@@ -14,16 +14,17 @@ from app.models.item_photo import ItemPhoto
 from app.models.item_report import ItemReport
 from app.models.user import User
 from app.schemas.common import Page
+from app.schemas.photo import PhotoResponse
 from app.schemas.report import ReportAdminResponse, ReportFields, ReportResponse, ReportReview, ReportUpdate
 from app.services import email as notifications, photos, privacy, storage
-from app.services.common import conflict, is_admin, forbidden, not_found, user_summary, users_by_id, utcnow
+from app.services.common import conflict, is_admin, forbidden, lock_account, lock_row, not_found, refuse_duplicate, user_summary, users_by_id, utcnow
 
 DEFAULT_CATEGORY = "other"
 
 
-def to_response(db: Session, report: ItemReport, viewer: User, reporter: User | None = None):
+def to_response(db: Session, report: ItemReport, viewer: User, reporter: User | None = None, signed_photos: list[PhotoResponse] | None = None):
     data = {c: getattr(report, c) for c in ReportResponse.model_fields if c != "photos"}
-    data["photos"] = photos.to_responses(photos.photos_for(db, report_id=report.id))
+    data["photos"] = photos.to_responses(photos.photos_for(db, report_id=report.id)) if signed_photos is None else signed_photos
     if not is_admin(viewer):
         return ReportResponse.model_validate(data)
     data["reviewed_by_user_id"] = report.reviewed_by_user_id
@@ -33,9 +34,12 @@ def to_response(db: Session, report: ItemReport, viewer: User, reporter: User | 
 
 
 def to_page(db: Session, rows: list[ItemReport], viewer: User, page: int, page_size: int, total: int) -> Page:
+    """One photo query and one signing request for the whole page, not one per report."""
     reporters = users_by_id(db, (r.user_id for r in rows)) if is_admin(viewer) else {}
+    grouped = photos.photos_for_reports(db, [r.id for r in rows])
+    signed = {p.id: p for p in photos.to_responses([p for group in grouped.values() for p in group])}
     return Page(
-        items=[to_response(db, r, viewer, reporters.get(r.user_id)) for r in rows],
+        items=[to_response(db, r, viewer, reporters.get(r.user_id), [signed[p.id] for p in grouped[r.id]]) for r in rows],
         page=page,
         page_size=page_size,
         total=total,
@@ -43,10 +47,14 @@ def to_page(db: Session, rows: list[ItemReport], viewer: User, page: int, page_s
 
 
 def _load(db: Session, report_id: uuid.UUID, *, lock: bool = False) -> ItemReport:
-    stmt = select(ItemReport).where(ItemReport.id == report_id, ItemReport.deleted_at.is_(None))
+    stmt = select(ItemReport).where(
+        ItemReport.id == report_id,
+        ItemReport.deleted_at.is_(None),
+        ItemReport.report_status != ReportStatus.CANCELLED,
+    )
     if lock:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
-    report = db.scalar(stmt)
+    report = lock_row(db, stmt) if lock else db.scalar(stmt)
     if report is None:
         raise not_found("report", report_id)
     return report
@@ -64,7 +72,7 @@ def _require_pending(report: ItemReport, action: str) -> None:
         raise conflict(f"Only reports pending review can be {action} (this one is {report.report_status}).")
 
 
-def create(db: Session, user: User, fields: ReportFields, image: storage.ValidatedImage | None) -> tuple[ItemReport, list]:
+def _check_may_submit(db: Session, user: User, fields: ReportFields) -> None:
     pending = db.scalar(
         select(func.count()).select_from(ItemReport).where(
             ItemReport.user_id == user.id, ItemReport.report_status == ReportStatus.PENDING_REVIEW, ItemReport.deleted_at.is_(None)
@@ -72,12 +80,25 @@ def create(db: Session, user: User, fields: ReportFields, image: storage.Validat
     )
     if pending >= settings.MAX_PENDING_REPORTS_PER_USER:
         raise api_error(429, "You have too many reports waiting for review. Wait for staff to review them first.")
+    refuse_duplicate(
+        db, ItemReport, ItemReport.user_id == user.id, ItemReport.report_status == ReportStatus.PENDING_REVIEW, fields=fields.model_dump()
+    )
+
+
+def create(db: Session, user: User, fields: ReportFields, image: storage.ValidatedImage | None) -> tuple[ItemReport, list]:
+    """The checks run twice: before the upload (no point in storing a photo for a refused report) and again under the
+    account lock, where a second identical request sent at the same time already sees the first one."""
+    report_id = uuid.uuid4()
+    _check_may_submit(db, user, fields)
     with photos.storage_compensation() as uploaded:
-        report = ItemReport(user_id=user.id, report_status=ReportStatus.PENDING_REVIEW, **fields.model_dump())
+        key = photos.upload(db, "reports", report_id, image, uploaded) if image is not None else None
+        user = lock_account(db, user.id)
+        _check_may_submit(db, user, fields)
+        report = ItemReport(id=report_id, user_id=user.id, report_status=ReportStatus.PENDING_REVIEW, **fields.model_dump())
         db.add(report)
         db.flush()
-        if image is not None:
-            photos.add_photo(db, image, uploaded, report=report)
+        if image is not None and key is not None:
+            photos.add_photo(db, image, key, report=report)
         db.commit()
     return report, [notifications.report_submitted(user.email, privacy.report_display_title(report), report.report_type)]
 
@@ -88,6 +109,8 @@ def list_reports(db: Session, *, user_id=None, report_status=None, report_type=N
         stmt = stmt.where(ItemReport.user_id == user_id)
     if report_status is not None:
         stmt = stmt.where(ItemReport.report_status == report_status)
+    else:
+        stmt = stmt.where(ItemReport.report_status != ReportStatus.CANCELLED)
     if report_type is not None:
         stmt = stmt.where(ItemReport.report_type == report_type)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
@@ -111,15 +134,19 @@ def cancel(db: Session, viewer: User, report_id: uuid.UUID) -> ItemReport:
         raise forbidden("report", report_id)
     _require_pending(report, "cancelled")
     report.report_status = ReportStatus.CANCELLED
+    report.deleted_at = utcnow()
     db.commit()
     return report
 
 
 def add_photo(db: Session, viewer: User, report_id: uuid.UUID, image: storage.ValidatedImage, make_primary: bool | None):
+    _require_pending(get_for(db, viewer, report_id), "given new photos")
+    photos.refuse_if_full(db, report_id=report_id)
     with photos.storage_compensation() as uploaded:
+        key = photos.upload(db, "reports", report_id, image, uploaded)
         report = get_for(db, viewer, report_id, lock=True)
         _require_pending(report, "given new photos")
-        photo = photos.add_photo(db, image, uploaded, report=report, make_primary=make_primary)
+        photo = photos.add_photo(db, image, key, report=report, make_primary=make_primary)
         db.commit()
     return photo
 

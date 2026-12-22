@@ -54,7 +54,14 @@ class Settings(BaseSettings):
     DATABASE_URL: str = _DEFAULT_DATABASE_URL
 
     DB_CONNECT_TIMEOUT_SECONDS: int = 5
-    LOCK_TIMEOUT_SECONDS: float = 10.0  # max wait for an item row lock (claim review, status change)
+    LOCK_TIMEOUT_SECONDS: float = 10.0  # max wait for a row lock (claim review, status change, submissions)
+    # Connections per API process: DB_POOL_SIZE kept open, DB_MAX_OVERFLOW more under load. Keep
+    # (size + overflow) x workers below the database's connection limit. A request that cannot get a connection
+    # within DB_POOL_TIMEOUT_SECONDS answers 503 with Retry-After.
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 10
+    DB_POOL_TIMEOUT_SECONDS: float = 10.0
+    DB_POOL_RECYCLE_SECONDS: int = 300  # below the idle cut-off of managed PostgreSQL (Neon suspends after 5 minutes)
 
     READINESS_TIMEOUT_SECONDS: float = 3.0
 
@@ -84,6 +91,15 @@ class Settings(BaseSettings):
         if cleaned not in {"supabase", "local"}:
             raise ValueError(f"STORAGE_BACKEND must be supabase or local (got {value!r}). Fix it in backend/.env.")
         return cleaned
+
+    @field_validator("RATE_LIMIT_BACKEND")
+    @classmethod
+    def _known_rate_limit_backend(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned not in {"memory", "database"}:
+            raise ValueError(f"RATE_LIMIT_BACKEND must be memory or database (got {value!r}).")
+        return cleaned
+
     SUPABASE_URL: str = ""  # https://<project-ref>.supabase.co
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_STORAGE_BUCKET: str = "campus-lost-and-found"
@@ -113,7 +129,14 @@ class Settings(BaseSettings):
 
 
     RATE_LIMIT_ENABLED: bool = True
-    RATE_LIMIT_IP_PER_MINUTE: int = 240
+    # "memory" (one worker) or "database" (counters shared by all workers and replicas through PostgreSQL).
+    RATE_LIMIT_BACKEND: str = "memory"
+    # Ceiling per client address, against floods. High on purpose: a campus shares a few NAT addresses.
+    RATE_LIMIT_IP_PER_MINUTE: int = 3000
+    RATE_LIMIT_USER_PER_MINUTE: int = 240  # everything one signed-in account does
+    RATE_LIMIT_AUTH_FAILURES_PER_MINUTE: int = 60  # rejected tokens per address
+    RATE_LIMIT_PROVISION_PER_MINUTE: int = 10  # first sign-ins that call the Clerk API, per Clerk account
+    RATE_LIMIT_ADMIN_PER_MINUTE: int = 60  # administrator changes
     RATE_LIMIT_SEARCH_PER_MINUTE: int = 60
     RATE_LIMIT_WRITE_PER_MINUTE: int = 20
     RATE_LIMIT_UPLOAD_PER_MINUTE: int = 10
@@ -121,6 +144,10 @@ class Settings(BaseSettings):
     MAX_PENDING_REPORTS_PER_USER: int = 20
     MAX_ACTIVE_LOST_ITEMS_PER_USER: int = 20
     MAX_PHOTOS_PER_PARENT: int = 8
+    # The same report sent again within this time (double click, retry after a lost response) is refused with 409.
+    DUPLICATE_SUBMISSION_WINDOW_SECONDS: int = 300
+    # Photos decoded at the same time. A 40-megapixel photo needs about 160 MB while it is processed.
+    IMAGE_DECODE_CONCURRENCY: int = 2
 
 
     EMAIL_MAX_ATTEMPTS: int = 3

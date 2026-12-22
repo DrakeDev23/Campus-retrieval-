@@ -7,14 +7,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_admin, require_student
-from app.api.pagination import PageParams, page_params
+from app.api.pagination import MessageWindow, PageParams, message_window, page_params
 from app.api.v1.endpoints._helpers import optional_image, parse_form, queue_emails
 from app.core.database import get_db
 from app.core.rate_limit import user_rate_limit
 from app.models.enums import LostItemStatus
 from app.models.user import User
 from app.schemas.claim_message import MessageCreate
-from app.schemas.common import Page
+from app.schemas.common import Page, clean_query
 from app.schemas.lost_item import (
     LostItemAdminResponse,
     LostItemFields,
@@ -28,6 +28,8 @@ from app.services import lost_items, storage
 from app.services.common import is_admin
 
 router = APIRouter(tags=["Lost items"])
+_admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
+_change_limit = Depends(user_rate_limit("report_change", "RATE_LIMIT_WRITE_PER_MINUTE"))
 LostItemOut = LostItemAdminResponse | LostItemOwnerResponse | LostItemPublic
 search_limit = Depends(user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE"))
 
@@ -40,7 +42,7 @@ def _filters(
 ):
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "date_from must not be after date_to.")
-    return {"keyword": (keyword or "").strip() or None, "category": (category or "").strip() or None, "date_from": date_from, "date_to": date_to}
+    return {"keyword": clean_query(keyword), "category": clean_query(category), "date_from": date_from, "date_to": date_to}
 
 
 @router.post(
@@ -49,7 +51,7 @@ def _filters(
     response_model=LostItemOut,
     dependencies=[Depends(user_rate_limit("lost_item", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
 )
-async def submit_lost_item(
+def submit_lost_item(
     title: str = Form(...),
     category: str = Form(...),
     description: str = Form(...),
@@ -65,7 +67,7 @@ async def submit_lost_item(
         {"title": title, "category": category, "description": description, "last_known_location": last_known_location,
          "date_lost": date_lost, "identifying_details": (identifying_details or "").strip() or None},
     )
-    image = await optional_image(photo)
+    image = optional_image(photo)
     try:
         report = lost_items.create(db, user, fields, image)
     except storage.StorageUnavailable:
@@ -108,12 +110,12 @@ def get_lost_item(report_id: uuid.UUID, user: User = Depends(get_current_user), 
     return lost_items.to_response(db, lost_items.get_visible(db, user, report_id), user)
 
 
-@router.patch("/lost-items/{report_id}", response_model=LostItemOut)
+@router.patch("/lost-items/{report_id}", response_model=LostItemOut, dependencies=[_change_limit])
 def update_lost_item(report_id: uuid.UUID, body: LostItemUpdate, user: User = Depends(require_student), db: Session = Depends(get_db)):
     return lost_items.to_response(db, lost_items.update(db, user, report_id, body), user)
 
 
-@router.patch("/lost-items/{report_id}/close", response_model=LostItemOut)
+@router.patch("/lost-items/{report_id}/close", response_model=LostItemOut, dependencies=[_change_limit])
 def close_lost_item(report_id: uuid.UUID, user: User = Depends(require_student), db: Session = Depends(get_db)):
     return lost_items.to_response(db, lost_items.close_own(db, user, report_id), user)
 
@@ -123,9 +125,9 @@ def close_lost_item(report_id: uuid.UUID, user: User = Depends(require_student),
     response_model=LostItemOut,
     dependencies=[Depends(user_rate_limit("upload", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
 )
-async def replace_lost_item_photo(report_id: uuid.UUID, file: UploadFile = File(...), user: User = Depends(require_student), db: Session = Depends(get_db)):
+def replace_lost_item_photo(report_id: uuid.UUID, file: UploadFile = File(...), user: User = Depends(require_student), db: Session = Depends(get_db)):
     lost_items.get_visible(db, user, report_id)  # 404 for a report that is not visible, before reading the upload
-    image = await storage.read_validated_image(file)
+    image = storage.read_validated_image(file)
     try:
         report = lost_items.replace_photo(db, user, report_id, image)
     except storage.StorageUnavailable:
@@ -133,12 +135,12 @@ async def replace_lost_item_photo(report_id: uuid.UUID, file: UploadFile = File(
     return lost_items.to_response(db, report, user)
 
 
-@router.delete("/lost-items/{report_id}/photo", response_model=LostItemOut)
+@router.delete("/lost-items/{report_id}/photo", response_model=LostItemOut, dependencies=[_change_limit])
 def delete_lost_item_photo(report_id: uuid.UUID, user: User = Depends(require_student), db: Session = Depends(get_db)):
     return lost_items.to_response(db, lost_items.remove_photo(db, user, report_id), user)
 
 
-@router.patch("/lost-items/{report_id}/status", response_model=LostItemAdminResponse)
+@router.patch("/lost-items/{report_id}/status", response_model=LostItemAdminResponse, dependencies=[_admin_limit])
 def set_lost_item_status(
     report_id: uuid.UUID,
     body: LostItemStatusUpdate,
@@ -147,13 +149,15 @@ def set_lost_item_status(
     db: Session = Depends(get_db),
 ):
     report, emails = lost_items.set_status(db, admin, report_id, body)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return lost_items.to_response(db, report, admin)
 
 
 @router.get("/lost-items/{report_id}/messages", response_model=list[LostItemMessageResponse])
-def list_lost_item_messages(report_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return lost_items.list_messages(db, user, report_id)
+def list_lost_item_messages(
+    report_id: uuid.UUID, window: MessageWindow = Depends(message_window), user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    return lost_items.list_messages(db, user, report_id, window)
 
 
 @router.post(
@@ -170,5 +174,5 @@ def post_lost_item_message(
     db: Session = Depends(get_db),
 ):
     response, emails = lost_items.post_message(db, user, report_id, body)
-    queue_emails(background, emails)
+    queue_emails(background, emails, db)
     return response

@@ -1,15 +1,18 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, Uuid, event, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.masking import public_search_text
 from app.models.enums import LostItemStatus, sql_in
+from app.models.item import is_sensitive_category
 from app.models.user import _utcnow
 
 ACTIVE_LOST_ITEM_STATUSES = (LostItemStatus.OPEN, LostItemStatus.POTENTIAL_MATCH)
 FINAL_LOST_ITEM_STATUSES = (LostItemStatus.RECOVERED, LostItemStatus.CLOSED)
+_RECOVERED_MATCH = text("status = 'recovered' AND matched_item_id IS NOT NULL")
 
 
 class LostItem(Base):
@@ -21,6 +24,8 @@ class LostItem(Base):
         CheckConstraint(f"status IN {sql_in(LostItemStatus)}", name="chk_lost_item_status"),
         Index("ix_lost_items_user_created", "user_id", "created_at"),
         Index("ix_lost_items_status_created", "status", "created_at"),
+        # One found item can be the recovered belonging of one report only.
+        Index("uq_lost_item_recovered_match", "matched_item_id", unique=True, postgresql_where=_RECOVERED_MATCH, sqlite_where=_RECOVERED_MATCH),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -44,3 +49,13 @@ class LostItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    search_text: Mapped[str | None] = mapped_column(Text)
+    """Masked, lower-cased text that other students' keywords match. Kept up to date by `_set_search_text`."""
+
+
+@event.listens_for(LostItem, "before_insert")
+@event.listens_for(LostItem, "before_update")
+def _set_search_text(_mapper, _connection, report: LostItem) -> None:
+    report.search_text = public_search_text(
+        report.title, report.description, report.last_known_location, sensitive=is_sensitive_category(report.category)
+    )

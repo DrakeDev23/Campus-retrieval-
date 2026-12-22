@@ -14,6 +14,7 @@ from app.services import items, photos, storage
 from app.services.common import is_admin
 
 router = APIRouter(tags=["Photos"])
+_admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
 
 
 @router.get("/items/{item_id}/photos", response_model=list[PhotoResponse])
@@ -30,7 +31,7 @@ def list_item_photos(item_id: uuid.UUID, user: User = Depends(get_current_user),
     response_model=PhotoResponse,
     dependencies=[Depends(user_rate_limit("upload", "RATE_LIMIT_UPLOAD_PER_MINUTE"))],
 )
-async def upload_item_photo(
+def upload_item_photo(
     item_id: uuid.UUID,
     file: UploadFile = File(...),
     is_primary: bool | None = Form(None),
@@ -38,7 +39,7 @@ async def upload_item_photo(
     db: Session = Depends(get_db),
 ):
     items.visible_item(db, admin, item_id)
-    image = await storage.read_validated_image(file)
+    image = storage.read_validated_image(file)
     try:
         photo = items.add_photo(db, admin, item_id, image, is_primary)
     except storage.StorageUnavailable:
@@ -51,12 +52,12 @@ def get_item_photo(item_id: uuid.UUID, photo_id: uuid.UUID, user: User = Depends
     return photos.to_response(items.get_photo(db, user, item_id, photo_id), hide_internal=not is_admin(user))
 
 
-@router.delete("/items/{item_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/items/{item_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_admin_limit])
 def delete_item_photo(item_id: uuid.UUID, photo_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     items.delete_photo(db, admin, item_id, photo_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.patch("/items/{item_id}/photos/{photo_id}/primary", response_model=PhotoResponse)
+@router.patch("/items/{item_id}/photos/{photo_id}/primary", response_model=PhotoResponse, dependencies=[_admin_limit])
 def set_primary_photo(item_id: uuid.UUID, photo_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     return photos.to_response(items.set_primary(db, admin, item_id, photo_id))

@@ -15,15 +15,22 @@ test('student searches, opens an item, submits and withdraws a claim', async ({ 
   await page.goto('/browse-found-items');
   await page.getByRole('searchbox').first().fill('smartphone');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('link', { name: /Black Smartphone/ })).toBeVisible();
+  const smartphoneCard = page.getByRole('link').filter({ has: page.getByRole('heading', { name: 'Black Smartphone', exact: true }) });
+  await expect(smartphoneCard).toBeVisible();
   await expect(page.getByRole('link', { name: /Blue Hydro Flask/ })).toHaveCount(0);
 
-  await page.getByRole('link', { name: /Black Smartphone/ }).click();
+  await smartphoneCard.click();
   await page.getByRole('link', { name: 'Claim Item' }).click();
   await page.getByLabel(/Why is this yours/).fill('It has my initials scratched under the case.');
   await page.getByRole('button', { name: 'Submit claim' }).click();
   await expect(page).toHaveURL(/\/claims\/[0-9a-f-]{36}/);
+  const claimUrl = page.url();
 
+  await page.goto('/browse-found-items');
+  await expect(page.getByRole('button', { name: 'Claim submitted: Black Smartphone' })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Claim Item: Black Smartphone' })).toHaveCount(0);
+
+  await page.goto(claimUrl);
   await page.getByRole('button', { name: 'Withdraw claim' }).click();
   await page
     .getByRole('button', { name: /^Withdraw/ })
@@ -31,6 +38,9 @@ test('student searches, opens an item, submits and withdraws a claim', async ({ 
     .click();
   await expect(page.getByText('Claim withdrawn.')).toBeVisible();
   await expect(page.getByRole('note')).toContainText('new messages cannot be sent');
+
+  await page.goto('/browse-found-items');
+  await expect(page.getByRole('link', { name: 'Claim Item: Black Smartphone' })).toBeVisible();
 });
 
 test('claim form validates the message before calling the server', async ({ signedIn }) => {

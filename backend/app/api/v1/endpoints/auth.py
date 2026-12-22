@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.core.clerk_auth import get_clerk_user_id
 from app.core import audit
 from app.core.database import get_db
+from app.core.rate_limit import enforce_account_limit, enforce_provision_limit
 from app.models.user import ROLE_ADMINISTRATOR, ROLE_STUDENT, User
 from app.schemas.user import UserProfileResponse
 from app.services import administrators, clerk_users
@@ -40,6 +41,7 @@ def _find(db: Session, clerk_user_id: str) -> User | None:
 
 
 def _provision(db: Session, clerk_user_id: str) -> User:
+    enforce_provision_limit(clerk_user_id)  # each attempt calls the Clerk API, which has its own quota
     try:
         profile = clerk_users.fetch_clerk_profile(clerk_user_id)
     except clerk_users.ClerkUnavailable as exc:
@@ -90,6 +92,7 @@ def _provision(db: Session, clerk_user_id: str) -> User:
 def resolve_current_user(db: Session, clerk_user_id: str) -> User:
     """The active local user for a verified Clerk ID, provisioning it on first sight. 403 if
     the account is deactivated or soft-deleted."""
+    enforce_account_limit(clerk_user_id)
     user = _find(db, clerk_user_id) or _provision(db, clerk_user_id)
     administrators.promote_if_invited(db, user)
     if not user.is_active or user.deleted_at is not None:

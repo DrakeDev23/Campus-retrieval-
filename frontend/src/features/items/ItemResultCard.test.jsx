@@ -34,6 +34,13 @@ describe('ItemResultCard', () => {
     expect(screen.queryByText('Your Report')).toBeNull();
   });
 
+  it('disables the claim button when the student already has an active claim', () => {
+    renderWithProviders(<ItemResultCard item={item} hasActiveClaim />);
+    const button = screen.getByRole('button', { name: 'Claim submitted: Black phone' });
+    expect(button).toBeDisabled();
+    expect(screen.queryByRole('link', { name: /claim item/i })).toBeNull();
+  });
+
   it('shows Your Report, not Claim Item, to the student who reported it', () => {
     renderWithProviders(<ItemResultCard item={{ ...item, is_own_report: true }} />);
     expect(screen.getByText('Your Report')).toBeInTheDocument();

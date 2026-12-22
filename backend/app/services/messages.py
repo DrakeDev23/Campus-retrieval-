@@ -6,10 +6,10 @@ before any message is loaded.
 
 import uuid
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.pagination import MessageWindow
 from app.models.claim_message import ClaimMessage
 from app.models.claim_thread_read import ClaimThreadRead
 from app.models.enums import ClaimStatus
@@ -18,7 +18,7 @@ from app.models.user import User
 from app.schemas.claim_message import MessageCreate, MessageResponse
 from app.services import authz, claims, privacy
 from app.services import email as notifications
-from app.services.common import conflict, is_admin, users_by_id
+from app.services.common import conflict, is_admin, message_window, users_by_id
 
 _CLOSED_THREAD_STATUSES = {ClaimStatus.WITHDRAWN, ClaimStatus.CLOSED}
 
@@ -56,13 +56,11 @@ def _naive(value):
     return value.replace(tzinfo=None) if value.tzinfo else value
 
 
-def list_messages(db: Session, viewer: User, claim_id: uuid.UUID) -> list[MessageResponse]:
+def list_messages(db: Session, viewer: User, claim_id: uuid.UUID, window: MessageWindow = MessageWindow()) -> list[MessageResponse]:
     claim = claims.get_for(db, viewer, claim_id)
-    rows = list(
-        db.scalars(select(ClaimMessage).where(ClaimMessage.claim_id == claim.id).order_by(ClaimMessage.created_at, ClaimMessage.id))
-    )
+    rows = message_window(db, ClaimMessage, ClaimMessage.claim_id == claim.id, window)
     senders = users_by_id(db, (m.sender_user_id for m in rows))
-    if rows:
+    if rows and window.before is None:
         _mark_read(db, viewer, claim.id, max(m.created_at for m in rows))
     return [_response(m, senders.get(m.sender_user_id)) for m in rows]
 
