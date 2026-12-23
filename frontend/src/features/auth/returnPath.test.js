@@ -11,6 +11,12 @@ describe('safeReturnPath', () => {
     expect(safeReturnPath('//evil.example/login')).toBeNull();
     expect(safeReturnPath('login')).toBeNull();
   });
+
+  it('rejects paths that only become external after normalization', () => {
+    for (const value of ['/.//evil.example', '/x/..//evil.example/login', '/./\\\\evil.example', '/%2e//evil.example', '/\\evil.example']) {
+      expect(safeReturnPath(value), value).toBeNull();
+    }
+  });
 });
 
 describe('catalogBackPath', () => {

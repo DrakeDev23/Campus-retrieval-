@@ -5,8 +5,8 @@ through `public_text` / `public_item_text`: catalog rows, item detail, claim res
 cards and emails. Administrators see the stored text.
 
 Rules:
-- Sensitive items (IDs, wallets, documents; `Item.is_sensitive`): 9 to 10 digit numbers are
-  replaced with "[hidden]" in title, description and location.
+- Sensitive items (IDs, wallets, documents; `Item.is_sensitive`): numbers of 6 or more digits
+  (student IDs have 6 to 10) are replaced with "[hidden]" in title, description and location.
 - All items: e-mail addresses and phone-number-like digit groups are replaced too, so finders
   cannot publish contact details or identity numbers by accident.
 - Search follows the same rules: students match `search_text`, which is built from the masked text

@@ -8,8 +8,11 @@ import re
 
 HIDDEN = "[hidden]"
 
-_LONG_NUMBER = re.compile(r"\b\d{9,10}\b")
-_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# Student IDs have 6 to 10 digits. No word boundaries: "ID2024001234" and "ID_2024001234" must be hidden too.
+_LONG_NUMBER = re.compile(r"\d{6,}")
+# The lookbehind starts a match only at the beginning of a run. Without it a long run with no "@" is rescanned from
+# every character (quadratic), and anyone can put such text in a public lost-item report.
+_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 # Digit groups joined by spaces, dots, dashes or brackets that add up to 9+ digits (phone
 # numbers). ISO dates (2026-01-10) have only 8 digits and stay readable.
 _PHONE = re.compile(r"(?<![\w])\+?\(?\d[\d\s().-]{7,}\d(?![\w])")

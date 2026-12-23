@@ -141,6 +141,18 @@ def to_responses(photos: list[ItemPhoto], *, hide_internal: bool = False) -> lis
     return [PhotoResponse.model_validate({**_response_data(p, hide_internal), "presigned_url": urls[p.s3_object_key]}) for p in photos]
 
 
+def to_report_responses(photos: list[ItemPhoto]) -> list[PhotoResponse]:
+    """Photos inside a report response. A photo that cannot be signed (storage down, or its file is gone) is still
+    listed, with no URL. One bad photo must not hide the whole review queue, and a decision that is already committed
+    must not be answered with an error (which would also drop its e-mail)."""
+    try:
+        urls = storage.presigned_get_urls([p.s3_object_key for p in photos])
+    except storage.StorageUnavailable:
+        logger.warning("Photo storage unavailable: returning %d report photo(s) without a URL", len(photos))
+        urls = {}
+    return [PhotoResponse.model_validate({**_response_data(p, False), "presigned_url": urls.get(p.s3_object_key)}) for p in photos]
+
+
 def primary_photos(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, PrimaryPhoto]:
     """Primary photo per item, signed in one request. If storage cannot sign right now the items are still
     returned, just without a photo: browsing the catalog must not depend on the photo service being up."""

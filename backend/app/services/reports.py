@@ -24,7 +24,7 @@ DEFAULT_CATEGORY = "other"
 
 def to_response(db: Session, report: ItemReport, viewer: User, reporter: User | None = None, signed_photos: list[PhotoResponse] | None = None):
     data = {c: getattr(report, c) for c in ReportResponse.model_fields if c != "photos"}
-    data["photos"] = photos.to_responses(photos.photos_for(db, report_id=report.id)) if signed_photos is None else signed_photos
+    data["photos"] = photos.to_report_responses(photos.photos_for(db, report_id=report.id)) if signed_photos is None else signed_photos
     if not is_admin(viewer):
         return ReportResponse.model_validate(data)
     data["reviewed_by_user_id"] = report.reviewed_by_user_id
@@ -37,7 +37,7 @@ def to_page(db: Session, rows: list[ItemReport], viewer: User, page: int, page_s
     """One photo query and one signing request for the whole page, not one per report."""
     reporters = users_by_id(db, (r.user_id for r in rows)) if is_admin(viewer) else {}
     grouped = photos.photos_for_reports(db, [r.id for r in rows])
-    signed = {p.id: p for p in photos.to_responses([p for group in grouped.values() for p in group])}
+    signed = {p.id: p for p in photos.to_report_responses([p for group in grouped.values() for p in group])}
     return Page(
         items=[to_response(db, r, viewer, reporters.get(r.user_id), [signed[p.id] for p in grouped[r.id]]) for r in rows],
         page=page,

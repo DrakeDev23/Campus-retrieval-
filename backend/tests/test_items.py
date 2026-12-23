@@ -180,3 +180,12 @@ def test_item_delete_is_audited(client, h, caplog):
     lines = [r.getMessage() for r in caplog.records if r.name == "app.audit"]
     assert any("action=item_delete_refused" in line and f"id={blocked['id']}" in line and "outcome=open_claims" in line for line in lines)
     assert any("action=item_deleted" in line and f"id={item['id']}" in line for line in lines)
+
+
+def test_staff_cannot_store_a_future_found_or_lost_date(client, h):
+    item = create_item(client, h["admin"])
+    for field in ("found_date", "lost_date"):
+        assert client.patch(f"/api/v1/items/{item['id']}", json={field: "2999-01-01"}, headers=h["admin"]).status_code == 422
+        assert client.patch(f"/api/v1/items/{item['id']}", json={field: "2026-01-01"}, headers=h["admin"]).status_code == 200
+    body = {"title": "Umbrella", "category": "other", "location_found_or_lost": "Library", "found_date": "2999-01-01"}
+    assert client.post("/api/v1/items", json=body, headers=h["admin"]).status_code == 422

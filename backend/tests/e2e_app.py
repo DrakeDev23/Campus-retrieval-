@@ -46,7 +46,7 @@ settings.RESEND_API_KEY = ""
 settings.CLERK_SECRET_KEY = ""  # never the real Clerk account from backend/.env
 
 from app.core import database  # noqa: E402
-from app.core.clerk_auth import get_clerk_user_id  # noqa: E402
+from app.core.clerk_auth import get_clerk_user_id, get_optional_clerk_user_id  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.services import email as notifications  # noqa: E402
@@ -81,7 +81,13 @@ def _test_clerk_user_id(request: Request) -> str:
     return clerk_id
 
 
+def _test_optional_clerk_user_id(request: Request) -> str | None:
+    """Public catalog routes: no header is an anonymous visitor, a supplied one is checked like everywhere else."""
+    return _test_clerk_user_id(request) if request.headers.get("Authorization", "").strip() else None
+
+
 app.dependency_overrides[get_clerk_user_id] = _test_clerk_user_id
+app.dependency_overrides[get_optional_clerk_user_id] = _test_optional_clerk_user_id
 
 
 def _migrate() -> None:
