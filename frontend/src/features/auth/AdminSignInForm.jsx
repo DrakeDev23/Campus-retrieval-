@@ -7,6 +7,7 @@ import { readClerkErrors } from './clerkErrors';
 import { FormField, PasswordField, PrimaryButton } from './ui/FormField';
 import { ArrowRight, Lock, Mail } from './ui/icons';
 import { useClerkPasswordSignIn } from './useClerkPasswordSignIn';
+import { formatRemaining, useSignInLock } from './useSignInLock';
 import { validateEmail, validatePassword } from './validation';
 
 // One message for every Clerk rejection (unknown email, wrong password, passwordless account,
@@ -24,6 +25,7 @@ const validators = {
  */
 export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = '' }) {
   const { isLoaded, submit, pending, verifyCode, resend, cancel } = useClerkPasswordSignIn();
+  const { locked, remainingMs, recordFailure } = useSignInLock();
   const [forgot, setForgot] = useState(false);
   const [values, setValues] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
@@ -49,7 +51,7 @@ export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = ''
       form.querySelector('[aria-invalid="true"]')?.focus();
       return;
     }
-    if (!isLoaded) return;
+    if (!isLoaded || locked) return;
 
     setLoading(true);
     onSubmitting?.();
@@ -61,7 +63,14 @@ export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = ''
       }
       setNotice(result.notice);
     } catch (err) {
-      setFormError(isClerkAPIResponseError(err) ? REJECTED : readClerkErrors(err).form);
+      if (isClerkAPIResponseError(err)) {
+        // Only answers from Clerk count: a lost connection is not a wrong password.
+        recordFailure(Boolean(err.errors?.some((e) => e.code === 'user_locked')));
+        setValues((prev) => ({ ...prev, password: '' }));
+        setFormError(REJECTED);
+      } else {
+        setFormError(readClerkErrors(err).form);
+      }
     }
     setLoading(false);
   };
@@ -80,7 +89,17 @@ export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = ''
         <p className="mt-1.5 text-sm text-slate-500">For campus lost-and-found staff.</p>
       </header>
 
-      {shownError && <AlertBox>{shownError}</AlertBox>}
+      {locked ? (
+        <AlertBox>
+          Too many failed sign-ins. This form is locked for 5 minutes.
+          {/* Hidden from screen readers, which would otherwise announce every second. */}
+          <span aria-hidden="true" className="mt-1 block font-semibold tabular-nums">
+            Try again in {formatRemaining(remainingMs)}
+          </span>
+        </AlertBox>
+      ) : (
+        shownError && <AlertBox>{shownError}</AlertBox>
+      )}
       {notice && <AlertBox tone="info">{notice}</AlertBox>}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
@@ -96,6 +115,7 @@ export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = ''
           value={values.email}
           onChange={handleChange}
           error={errors?.email}
+          disabled={locked}
         />
         <PasswordField
           label="Password"
@@ -106,6 +126,7 @@ export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = ''
           value={values.password}
           onChange={handleChange}
           error={errors?.password}
+          disabled={locked}
         />
         <div className="-mt-2 text-right">
           <button
@@ -116,7 +137,7 @@ export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = ''
             Forgot password?
           </button>
         </div>
-        <PrimaryButton loading={loading || !isLoaded}>
+        <PrimaryButton loading={loading || !isLoaded} disabled={locked || loading || !isLoaded}>
           Sign in
           <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
         </PrimaryButton>

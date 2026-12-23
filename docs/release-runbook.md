@@ -181,6 +181,7 @@ Tick each item and record who ran it and when.
 
 **Administrator**
 - [ ] `/admin/login` works; a student account cannot enter the admin area
+- [ ] Clerk Dashboard > Protect > Sign-in security: failed attempts allowed 5, lockout duration 5 minutes or longer (the lock on the page alone can be bypassed)
 - [ ] Review a found report, approve it: the item appears in the catalog with its photo
 - [ ] Two competing claims: approving one rejects the other; both students get e-mail
 - [ ] Handover tab, QR: send a QR; scan it (handheld scanner, and the camera over HTTPS); the review shows item, claimant and student ID and nothing is released; "Confirm handover" stays disabled until the physical-ID box is ticked; the same code is refused afterwards; a re-sent code revokes the previous one

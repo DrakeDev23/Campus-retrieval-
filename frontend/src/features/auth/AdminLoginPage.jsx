@@ -9,6 +9,7 @@ import AdminSignInForm from './AdminSignInForm';
 import AuthLayout from './AuthLayout';
 import AuthShell from './AuthShell';
 import NotConfigured from './NotConfigured';
+import { clearSignInLock } from './useSignInLock';
 
 export const NO_ADMIN_ACCESS = 'This account does not have administrator access.';
 const CHECK_FAILED = 'We could not verify your account. Try again in a moment.';
@@ -44,6 +45,11 @@ export default function AdminLoginPage() {
       setSubmitted(false);
     });
   }, [liveDenial, signOut]);
+
+  // Only a real administrator resets the count, so signing in to a student account between guesses does not.
+  useEffect(() => {
+    if (isAdmin) clearSignInLock();
+  }, [isAdmin]);
 
   if (identity.mode !== IDENTITY_MODE.CLERK) {
     return (
