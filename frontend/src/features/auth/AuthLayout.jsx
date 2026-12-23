@@ -4,6 +4,7 @@ import { ROUTES } from '../../routes/paths';
 import BrandedBackground from '../../components/app/BrandedBackground';
 import BrandLink from '../../components/app/BrandLink';
 import { ArrowLeft, Lock } from './ui/icons';
+import { catalogBackPath } from './returnPath';
 
 const TABS = [
   { to: ROUTES.signIn, label: 'Sign In' },
@@ -22,7 +23,11 @@ export function AlertBox({ children, tone = 'error' }) {
 
 export default function AuthLayout({ title, children, showModeTabs = true, footerNote = 'University community members only.' }) {
   const location = useLocation();
-  const carry = location.state?.from ? { from: location.state.from } : undefined;
+  const from = location.state?.from ?? new URLSearchParams(location.search).get('from');
+  const carry = from ? { from } : undefined;
+  const back = catalogBackPath(from);
+  const backTo = back?.to ?? ROUTES.home;
+  const backLabel = back?.label ?? 'Back to Landing Page';
 
   useEffect(() => {
     document.title = `${title} | Campus Retrieval`;
@@ -32,14 +37,14 @@ export default function AuthLayout({ title, children, showModeTabs = true, foote
     <BrandedBackground className="min-h-screen flex items-center justify-center px-4 py-10 sm:py-14" fade={false}>
       <div className="w-full max-w-md">
         <Link
-          to={ROUTES.home}
+          to={backTo}
           className="group mb-5 inline-flex items-center gap-2 rounded-lg text-sm font-medium text-blue-700 transition hover:text-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-          aria-label="Back to landing page"
+          aria-label={backLabel}
         >
           <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-white shadow-sm transition group-hover:bg-blue-50">
             <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
           </span>
-          <span>Back to Landing Page</span>
+          <span>{backLabel}</span>
         </Link>
 
         <div className="rounded-3xl bg-white/90 backdrop-blur-md shadow-2xl border border-blue-100 px-6 py-8 sm:px-10 sm:py-10">

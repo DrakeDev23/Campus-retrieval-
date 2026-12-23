@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Footer from '../landingPage/Footer';
 import ScrollToTop from '../layout/ScrollToTop';
 import { SESSION_STATUS, useCurrentUser } from '../../auth/CurrentUserProvider';
@@ -13,10 +13,22 @@ const linkClass = ({ isActive }) =>
     isActive ? 'font-semibold text-blue-700 bg-blue-100' : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50',
   ].join(' ');
 
-export default function PublicLayout() {
+export default function PublicLayout({ children }) {
   const { status, signOut } = useCurrentUser();
   const [signOutOpen, setSignOutOpen] = useState(false);
   const signedIn = status === SESSION_STATUS.READY;
+  const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
+  const howItWorksActive = pathname === ROUTES.howItWorks || (pathname === ROUTES.home && hash === '#how-it-works');
+  const faqActive = pathname === ROUTES.home && hash === '#faq';
+  const homeActive = pathname === ROUTES.home && !howItWorksActive && !faqActive;
+
+  const handleSectionClick = (sectionId) => (e) => {
+    if (pathname !== ROUTES.home) return;
+    e.preventDefault();
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+    navigate({ pathname: ROUTES.home, hash: `#${sectionId}` }, { replace: true });
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
@@ -25,12 +37,29 @@ export default function PublicLayout() {
         <div className="max-w-[1100px] mx-auto px-8 h-20 flex items-center justify-between gap-4">
           <BrandLink to={ROUTES.home} size="lg" />
           <nav aria-label="Main" className="hidden md:flex items-center gap-1">
-            <NavLink to={ROUTES.home} end className={linkClass}>
+            <Link
+              to={ROUTES.home}
+              className={linkClass({ isActive: homeActive })}
+              aria-current={homeActive ? 'page' : undefined}
+            >
               Home
-            </NavLink>
-            <NavLink to={ROUTES.howItWorks} className={linkClass}>
+            </Link>
+            <Link
+              to={`${ROUTES.home}#how-it-works`}
+              onClick={handleSectionClick('how-it-works')}
+              className={linkClass({ isActive: howItWorksActive })}
+              aria-current={howItWorksActive ? 'page' : undefined}
+            >
               How It Works
-            </NavLink>
+            </Link>
+            <Link
+              to={`${ROUTES.home}#faq`}
+              onClick={handleSectionClick('faq')}
+              className={linkClass({ isActive: faqActive })}
+              aria-current={faqActive ? 'page' : undefined}
+            >
+              FAQ
+            </Link>
           </nav>
           <div className="flex items-center gap-2">
             {signedIn ? (
@@ -50,9 +79,7 @@ export default function PublicLayout() {
           </div>
         </div>
       </header>
-      <main className="flex-1">
-        <Outlet />
-      </main>
+      <main className="flex-1">{children ?? <Outlet />}</main>
       <Footer />
       <SignOutConfirmDialog open={signOutOpen} onConfirm={signOut} onCancel={() => setSignOutOpen(false)} />
     </div>

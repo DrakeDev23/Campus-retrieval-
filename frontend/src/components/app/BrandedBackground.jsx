@@ -1,10 +1,10 @@
 import React from 'react';
-import ucPhoto from '../../assets/uc.jpg';
+import ucPhoto from '../../assets/uc.png';
 
 /**
  * White + blue themed background shared by the landing hero and the sign-in/register card.
- * `uc.jpg` is imported (not a public/ string path) so Vite fingerprints and bundles it like
- * every other image in `src/`. Layers (back to front): photo, a soft blue vignette, a left-side
+ * `uc.png` is imported (not a public/ string path) so Vite fingerprints and bundles it like
+ * every other image in `src/`. Layers (back to front): photo, a dark vignette, a left-side
  * white wash for text contrast (`wash`, on by default), an optional bottom fade into white, an
  * optional `overlay` node (page-specific readability layers), then the content.
  */
@@ -19,7 +19,7 @@ export default function BrandedBackground({ children, className = '', fade = tru
       <div
         aria-hidden="true"
         className="absolute inset-0 pointer-events-none"
-        style={{ background: 'radial-gradient(ellipse at center, rgba(255,255,255,0) 45%, rgba(37,99,235,0.25) 100%)' }}
+        style={{ background: 'radial-gradient(ellipse at center, rgba(15,23,42,0) 45%, rgba(15,23,42,0.4) 100%)' }}
       />
       {wash && <div aria-hidden="true" className="absolute inset-0 pointer-events-none bg-gradient-to-r from-white/90 via-white/50 to-transparent" />}
       {fade && <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-40 pointer-events-none bg-gradient-to-t from-white to-transparent" />}

@@ -26,7 +26,7 @@ export function CurrentUserProvider({ children }) {
     staleTime: 5 * 60 * 1000,
   });
 
-  // `options` (e.g. { redirectUrl }) is passed to the identity provider; the default leaves for the landing page.
+  // `options` (e.g. { redirectUrl }) is passed to the identity provider; the default leaves for the sign-in page.
   const signOut = useCallback(async (options) => {
     // Used directly as a click handler in places, so ignore anything that is not an options object.
     await identity.signOut(options && typeof options === 'object' && 'redirectUrl' in options ? options : undefined);

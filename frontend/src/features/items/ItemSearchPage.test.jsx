@@ -3,7 +3,8 @@ import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test/render.jsx';
 
-vi.mock('../../auth/CurrentUserProvider', () => ({ useCurrentUser: () => ({ isAdmin: false, isStudent: true }) }));
+const session = vi.hoisted(() => ({ current: { isAdmin: false, isStudent: true } }));
+vi.mock('../../auth/CurrentUserProvider', () => ({ useCurrentUser: () => session.current }));
 const listItems = vi.fn();
 const listMyClaims = vi.fn();
 vi.mock('../../api/services/itemsService', () => ({ listItems: (...a) => listItems(...a) }));
@@ -23,6 +24,7 @@ const item = {
 };
 
 beforeEach(() => {
+  session.current = { isAdmin: false, isStudent: true };
   listItems.mockReset().mockResolvedValue({ items: [item], total: 1, page: 1, page_size: 6 });
   listMyClaims.mockReset();
 });
@@ -47,5 +49,18 @@ describe('ItemSearchPage active claims', () => {
       'href',
       '/browse-found-items/i1/claim',
     );
+  });
+
+  it('lets anonymous visitors browse and offers Claim Item without loading personal claims', async () => {
+    session.current = { isAdmin: false, isStudent: false, user: null };
+
+    renderWithProviders(<ItemSearchPage />, { route: '/browse-found-items' });
+
+    expect(await screen.findByRole('link', { name: 'Claim Item: Black Smartphone' })).toHaveAttribute(
+      'href',
+      '/browse-found-items/i1/claim',
+    );
+    expect(screen.getByRole('link', { name: 'Back to catalog' })).toHaveAttribute('href', '/catalog');
+    expect(listMyClaims).not.toHaveBeenCalled();
   });
 });

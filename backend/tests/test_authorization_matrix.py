@@ -11,7 +11,18 @@ from tests.conftest import create_item, png_bytes, submit_claim, submit_report
 
 API = "/api/v1"
 ZERO = "00000000-0000-4000-8000-000000000000"
-PUBLIC = {f"{API}/health", f"{API}/health/ready"}
+PUBLIC = {
+    ("GET", f"{API}/health"),
+    ("GET", f"{API}/health/ready"),
+    # Public catalog browsing (anonymous visitors may search found and lost items).
+    ("GET", f"{API}/items"),
+    ("GET", f"{API}/items/search"),
+    ("GET", f"{API}/items/{{item_id}}"),
+    ("GET", f"{API}/items/{{item_id}}/photos"),
+    ("GET", f"{API}/items/{{item_id}}/photos/{{photo_id}}"),
+    ("GET", f"{API}/lost-items"),
+    ("GET", f"{API}/lost-items/{{report_id}}"),
+}
 ADMIN_ONLY = {
     ("POST", "/items"), ("PATCH", "/items/{item_id}"), ("PATCH", "/items/{item_id}/status"),
     ("GET", "/items/{item_id}/claims"), ("POST", "/items/{item_id}/photos"),
@@ -39,7 +50,7 @@ def _url(path):
 
 
 ALL = sorted(_routes())
-PROTECTED = [(m, p) for m, p in ALL if p not in PUBLIC]
+PROTECTED = [(m, p) for m, p in ALL if (m, p) not in PUBLIC]
 
 
 def test_route_inventory_is_not_empty():
@@ -50,6 +61,12 @@ def test_route_inventory_is_not_empty():
 def test_every_route_requires_authentication(client, method, path):
     for headers in ({}, {"Authorization": "Bearer garbage"}):
         assert client.request(method, _url(path), headers=headers).status_code == 401, (method, path)
+
+
+@pytest.mark.parametrize("method,path", sorted(PUBLIC - {("GET", f"{API}/health"), ("GET", f"{API}/health/ready")}))
+def test_public_catalog_routes_allow_anonymous_browsing_but_reject_bad_tokens(client, method, path):
+    assert client.request(method, _url(path)).status_code in (200, 404), (method, path)
+    assert client.request(method, _url(path), headers={"Authorization": "Bearer garbage"}).status_code == 401, (method, path)
 
 
 @pytest.mark.parametrize("method,path", [(m, p) for m, p in PROTECTED if (m, p.removeprefix(API)) in ADMIN_ONLY])

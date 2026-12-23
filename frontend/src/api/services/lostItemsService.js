@@ -15,7 +15,7 @@ const listQuery = ({ keyword, category, status, dateFrom, dateTo, reporterId, pa
 
 /** Students: other students' open and potential-match reports. Administrators: every report. */
 export function listLostItems(params = {}, { signal } = {}) {
-  return apiClient.get('/lost-items', { query: listQuery(params), signal });
+  return apiClient.get('/lost-items', { query: listQuery(params), signal, anonymousFallback: true });
 }
 
 /** The signed-in student's own reports, in every status. */
@@ -24,7 +24,7 @@ export function listMyLostItems(params = {}, { signal } = {}) {
 }
 
 export function getLostItem(id, { signal } = {}) {
-  return apiClient.get(path(id), { signal });
+  return apiClient.get(path(id), { signal, anonymousFallback: true });
 }
 
 export function createLostItem({ title, category, description, lastKnownLocation, dateLost, identifyingDetails, photo }) {

@@ -16,8 +16,8 @@ from app.schemas.user import UserSummary
 FORBIDDEN_MESSAGE = "You do not have permission to access this {resource}."
 
 
-def is_admin(user: User) -> bool:
-    return user.role == Role.ADMINISTRATOR
+def is_admin(user: User | None) -> bool:
+    return user is not None and user.role == Role.ADMINISTRATOR
 
 
 def utcnow() -> datetime:

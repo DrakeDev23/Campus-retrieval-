@@ -1,10 +1,52 @@
-import { ADMIN, ALICE, BOB, PNG, apiAs, createItem, expect, submitClaimApi, test } from './fixtures.js';
+import { ADMIN, ALICE, BOB, PNG, apiAs, createItem, createLostItemApi, expect, submitClaimApi, test } from './fixtures.js';
 
-test('signed-out visitors are sent to sign in and the API rejects anonymous calls', async ({ page }) => {
-  await page.goto('/browse-found-items');
-  await expect(page).toHaveURL(/\/login/);
+test('signed-out visitors can browse catalogs and item details, but claiming or reporting sends them to sign in', async ({ page }) => {
+  const item = await createItem({ title: 'Black Smartphone' });
+  const lost = await createLostItemApi(ALICE, { title: 'Navy Backpack' });
   const anon = await apiAs(null);
-  expect((await anon.get('items')).status).toBe(401);
+  expect((await anon.get('items')).status).toBe(200);
+  expect((await anon.get('lost-items')).status).toBe(200);
+  await anon.dispose();
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Browse Item Catalog' }).click();
+  await expect(page).toHaveURL(/\/catalog$/);
+  await expect(page.getByRole('link', { name: 'Back to Home' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse Lost Items Catalog' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse Found Items Catalog' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Browse Lost Items Catalog' }).click();
+  await expect(page).toHaveURL(/\/lost-items$/);
+  await expect(page.getByRole('heading', { name: 'Lost items' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Navy Backpack' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to catalog' }).click();
+  await expect(page).toHaveURL(/\/catalog$/);
+
+  await page.goto(`/lost-items/${lost.id}`);
+  await expect(page.getByRole('heading', { name: 'Navy Backpack' })).toBeVisible();
+  await expect(page.getByText('Your session has expired')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Report a found item' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect.poll(() => page.evaluate(() => window.history.state?.usr?.from)).toBe('/reports/new?type=found');
+  await expect(page.getByRole('link', { name: 'Back to Lost Items Catalog' })).toHaveAttribute('href', '/lost-items');
+  await page.getByRole('link', { name: 'Back to Lost Items Catalog' }).click();
+  await expect(page).toHaveURL(/\/lost-items$/);
+
+  await page.goto('/catalog');
+  await page.getByRole('link', { name: 'Browse Found Items Catalog' }).click();
+  await expect(page).toHaveURL(/\/browse-found-items$/);
+  await expect(page.getByRole('link', { name: 'Back to catalog' })).toHaveAttribute('href', '/catalog');
+  await page.getByRole('link').filter({ has: page.getByRole('heading', { name: 'Black Smartphone', exact: true }) }).click();
+  await expect(page).toHaveURL(new RegExp(`/browse-found-items/${item.id}$`));
+  await expect(page.getByRole('heading', { name: 'Black Smartphone' })).toBeVisible();
+  await expect(page.getByText('Your session has expired')).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Claim Item' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect.poll(() => page.evaluate(() => window.history.state?.usr?.from)).toBe(`/browse-found-items/${item.id}/claim`);
+  await expect(page.getByRole('link', { name: 'Back to Found Items Catalog' })).toHaveAttribute('href', '/browse-found-items');
+  await page.getByRole('link', { name: 'Back to Found Items Catalog' }).click();
+  await expect(page).toHaveURL(/\/browse-found-items$/);
 });
 
 test('student searches, opens an item, submits and withdraws a claim', async ({ signedIn }) => {

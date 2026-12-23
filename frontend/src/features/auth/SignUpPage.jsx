@@ -9,7 +9,7 @@ import { safeReturnPath } from './returnPath';
 export default function SignUpPage() {
   const identity = useIdentity();
   const location = useLocation();
-  const returnTo = safeReturnPath(location.state?.from);
+  const returnTo = safeReturnPath(location.state?.from ?? new URLSearchParams(location.search).get('from'));
 
   if (identity.mode !== IDENTITY_MODE.CLERK) return <Navigate to={ROUTES.signIn} replace state={location.state} />;
   if (identity.isLoaded && identity.isSignedIn) {

@@ -27,7 +27,7 @@ export default function FaqSection() {
   ];
 
   return (
-    <div>
+    <div id="faq" className="scroll-mt-24">
       <div className="text-center max-w-3xl mx-auto">
         <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0f172a] tracking-tight">
           Frequently Asked Questions

@@ -179,3 +179,15 @@ def user_rate_limit(scope: str, setting_name: str):
         _enforce(f"{scope}:{user.id}", getattr(settings, setting_name))
 
     return dependency
+
+
+def optional_user_rate_limit(scope: str, setting_name: str):
+    """Like `user_rate_limit`, for public catalog reads: signed-in callers count by user ID,
+    anonymous callers by client address."""
+    from app.api.deps import get_optional_current_user
+
+    def dependency(request: Request, user=Depends(get_optional_current_user)) -> None:
+        key = f"{scope}:{user.id}" if user is not None else f"{scope}:ip:{_address(request)}"
+        _enforce(key, getattr(settings, setting_name))
+
+    return dependency

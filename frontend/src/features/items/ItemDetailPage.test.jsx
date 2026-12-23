@@ -5,7 +5,8 @@ import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test/render.jsx';
 
-vi.mock('../../auth/CurrentUserProvider', () => ({ useCurrentUser: () => ({ isStudent: true, isAdmin: false, user: { id: 'me' } }) }));
+const session = vi.hoisted(() => ({ current: { isStudent: true, isAdmin: false, user: { id: 'me' } } }));
+vi.mock('../../auth/CurrentUserProvider', () => ({ useCurrentUser: () => session.current }));
 const getItem = vi.fn();
 const myClaims = vi.fn();
 vi.mock('../../api/services/itemsService', () => ({ getItem: (...a) => getItem(...a), getItemPhotos: () => Promise.resolve([]), listItemPhotos: () => Promise.resolve([]) }));
@@ -26,6 +27,7 @@ const renderPage = () =>
   );
 
 beforeEach(() => {
+  session.current = { isStudent: true, isAdmin: false, user: { id: 'me' } };
   getItem.mockReset().mockResolvedValue(item);
   myClaims.mockReset();
 });
@@ -62,5 +64,13 @@ describe('ItemDetailPage claim button', () => {
     renderPage();
     expect(await screen.findByText('Your Report')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Claim Item' })).toBeNull();
+  });
+
+  it('offers Claim Item to anonymous visitors without loading personal claims', async () => {
+    session.current = { isStudent: false, isAdmin: false, user: null };
+    getItem.mockResolvedValue({ ...item, is_own_report: false });
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Claim Item' })).toHaveAttribute('href', '/browse-found-items/i1/claim');
+    expect(myClaims).not.toHaveBeenCalled();
   });
 });

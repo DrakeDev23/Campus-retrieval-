@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { listLostItems, listMyLostItems } from '../../api/services/lostItemsService';
 import { queryKeys } from '../../api/queryKeys';
+import { useCurrentUser } from '../../auth/CurrentUserProvider';
 import { LOST_ITEM_STATUS } from '../../constants/enums';
 import { ROUTES, lostItemPath, reportNewPath } from '../../routes/paths';
 import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
 import Notice from '../../components/ui/Notice';
-import { primaryButton, secondaryButton } from '../../components/ui/styles';
+import { linkClass, primaryButton, secondaryButton } from '../../components/ui/styles';
 import Pagination from '../items/Pagination';
 import LostItemCard from './LostItemCard';
 import LostItemFilters from './LostItemFilters';
@@ -24,9 +25,10 @@ const MY_STATUSES = Object.values(LOST_ITEM_STATUS);
 /** Student page: lost-item reports. Found items live on their own page and are the only place to claim an item. */
 export default function LostItemsPage() {
   const location = useLocation();
+  const { isAdmin, isStudent } = useCurrentUser();
   const [flash, setFlash] = useState(location.state?.flash || null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get('tab') === 'mine' ? 'mine' : 'all';
+  const tab = isStudent && searchParams.get('tab') === 'mine' ? 'mine' : 'all';
   const filters = {
     keyword: searchParams.get('keyword') || '',
     category: searchParams.get('category') || '',
@@ -39,7 +41,10 @@ export default function LostItemsPage() {
     queryKey: tab === 'mine' ? queryKeys.lostItems.mine(params) : queryKeys.lostItems.list(params),
     queryFn: ({ signal }) => (tab === 'mine' ? listMyLostItems(params, { signal }) : listLostItems(params, { signal })),
     placeholderData: keepPreviousData,
+    enabled: !isAdmin,
   });
+
+  if (isAdmin) return <Navigate to={ROUTES.adminLostItems} replace />;
 
   const navigate = (next) => {
     const merged = { tab, ...filters, page: 1, ...next };
@@ -52,6 +57,9 @@ export default function LostItemsPage() {
 
   return (
     <div className="space-y-6">
+      <Link to={ROUTES.catalog} className={linkClass}>
+        <span aria-hidden="true">←</span> Back to catalog
+      </Link>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl">
           <h1 className="text-2xl font-bold text-slate-900">Lost items</h1>
@@ -75,22 +83,24 @@ export default function LostItemsPage() {
         </Notice>
       )}
 
-      <div role="tablist" aria-label="Lost item reports" className="flex gap-2 border-b-2 border-slate-200">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => navigate({ tab: t.id, keyword: '', category: '', status: '' })}
-            className={`touch-target -mb-0.5 px-3 sm:px-4 py-2.5 text-sm font-bold border-b-2 rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-              tab === t.id ? 'border-blue-700 text-blue-900 bg-blue-50/50' : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {isStudent && (
+        <div role="tablist" aria-label="Lost item reports" className="flex gap-2 border-b-2 border-slate-200">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => navigate({ tab: t.id, keyword: '', category: '', status: '' })}
+              className={`touch-target -mb-0.5 px-3 sm:px-4 py-2.5 text-sm font-bold border-b-2 rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                tab === t.id ? 'border-blue-700 text-blue-900 bg-blue-50/50' : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <LostItemFilters
         filters={filters}

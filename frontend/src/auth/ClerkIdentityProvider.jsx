@@ -20,7 +20,7 @@ function ClerkBridge({ children }) {
       mode: IDENTITY_MODE.CLERK,
       isLoaded,
       isSignedIn: Boolean(isSignedIn),
-      signOut: (options) => signOut({ redirectUrl: ROUTES.home, ...options }),
+      signOut: (options) => signOut({ redirectUrl: ROUTES.signIn, ...options }),
       profilePhoto: {
         url: photoUrl,
         canChange: Boolean(user),
@@ -56,7 +56,7 @@ export default function ClerkIdentityProvider({ children }) {
       signUpUrl={ROUTES.signUp}
       signInFallbackRedirectUrl={ROUTES.appHome}
       signUpFallbackRedirectUrl={ROUTES.appHome}
-      afterSignOutUrl={ROUTES.home}
+      afterSignOutUrl={ROUTES.signIn}
     >
       <ClerkBridge>{children}</ClerkBridge>
     </ClerkProvider>

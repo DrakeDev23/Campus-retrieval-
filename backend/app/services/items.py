@@ -47,28 +47,29 @@ def _pending_counts(db: Session, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, i
 
 def _summary_data(item: Item, model, viewer: User | None = None) -> dict:
     data = {c: getattr(item, c) for c in model.model_fields if hasattr(item, c)}
-    if viewer is not None and not is_admin(viewer):
+    if not is_admin(viewer):
         data.update({k: v for k, v in privacy.public_item_text(item).items() if k in data})
         if "is_own_report" in model.model_fields:
-            data["is_own_report"] = item.reported_by_user_id == viewer.id  # a flag only: the reporter's id is never sent
+            # A flag only: the reporter's id is never sent. Anonymous visitors own no reports.
+            data["is_own_report"] = viewer is not None and item.reported_by_user_id == viewer.id
     return data
 
 
-def photos_hidden_for(viewer: User, item: Item) -> bool:
-    """Students never receive photos of sensitive items (privacy shield). Administrators do."""
+def photos_hidden_for(viewer: User | None, item: Item) -> bool:
+    """Students and anonymous visitors never receive photos of sensitive items (privacy shield). Administrators do."""
     return item.is_sensitive and not is_admin(viewer)
 
 
-def to_detail(db: Session, item: Item, viewer: User):
+def to_detail(db: Session, item: Item, viewer: User | None):
     primary = None if photos_hidden_for(viewer, item) else photos.primary_photos(db, [item.id]).get(item.id)
     if is_admin(viewer):
-        data = _summary_data(item, ItemAdminDetail)
+        data = _summary_data(item, ItemAdminDetail, viewer)
         data["pending_claim_count"] = _pending_counts(db, [item.id]).get(item.id, 0)
         return ItemAdminDetail.model_validate({**data, "primary_photo": primary})
     return ItemDetail.model_validate({**_summary_data(item, ItemDetail, viewer), "primary_photo": primary})
 
 
-def visible_item(db: Session, viewer: User, item_id: uuid.UUID, *, lock: bool = False) -> Item:
+def visible_item(db: Session, viewer: User | None, item_id: uuid.UUID, *, lock: bool = False) -> Item:
     """Students only see active items; anything else is a 404 so hidden items look missing."""
     stmt = select(Item).where(Item.id == item_id, Item.deleted_at.is_(None))
     if lock:
@@ -81,7 +82,7 @@ def visible_item(db: Session, viewer: User, item_id: uuid.UUID, *, lock: bool = 
 
 def search(
     db: Session,
-    viewer: User,
+    viewer: User | None,
     *,
     keyword: str | None,
     category: str | None,
@@ -147,7 +148,7 @@ def search(
     if admin:
         counts = _pending_counts(db, ids)
         items = [
-            ItemAdminSummary.model_validate({**_summary_data(i, ItemAdminSummary), "primary_photo": primary.get(i.id), "pending_claim_count": counts.get(i.id, 0)})
+            ItemAdminSummary.model_validate({**_summary_data(i, ItemAdminSummary, viewer), "primary_photo": primary.get(i.id), "pending_claim_count": counts.get(i.id, 0)})
             for i in rows
         ]
     else:
@@ -307,7 +308,7 @@ def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.Valid
     return photo
 
 
-def get_photo(db: Session, viewer: User, item_id: uuid.UUID, photo_id: uuid.UUID, *, lock: bool = False) -> ItemPhoto:
+def get_photo(db: Session, viewer: User | None, item_id: uuid.UUID, photo_id: uuid.UUID, *, lock: bool = False) -> ItemPhoto:
     item = visible_item(db, viewer, item_id, lock=lock)
     photo = db.scalar(select(ItemPhoto).where(ItemPhoto.id == photo_id, ItemPhoto.item_id == item.id))
     if photo is None or photos_hidden_for(viewer, item):

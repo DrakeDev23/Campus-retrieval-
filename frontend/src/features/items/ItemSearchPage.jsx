@@ -10,6 +10,7 @@ import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
 import LoadingState from '../../components/feedback/LoadingState';
 import Notice from '../../components/ui/Notice';
+import { linkClass } from '../../components/ui/styles';
 import ItemFilters from './ItemFilters';
 import ItemResultCard from './ItemResultCard';
 import Pagination from './Pagination';
@@ -20,8 +21,8 @@ const PAGE_SIZE = 6;
 const linkButton = 'touch-target inline-flex items-center px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50';
 
 export default function ItemSearchPage() {
-  const { isAdmin } = useCurrentUser();
-  const { byItem: activeClaims } = useActiveClaims(!isAdmin);
+  const { isAdmin, isStudent } = useCurrentUser();
+  const { byItem: activeClaims } = useActiveClaims(isStudent);
   const location = useLocation();
   const [flash, setFlash] = useState(location.state?.flash || null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -44,6 +45,9 @@ export default function ItemSearchPage() {
 
   return (
     <div className="space-y-6">
+      <Link to={ROUTES.catalog} className={linkClass}>
+        <span aria-hidden="true">←</span> Back to catalog
+      </Link>
       <header>
         <h1 className="text-2xl font-bold text-slate-900">{isAdmin ? 'Items' : 'Found items'}</h1>
         <p className="mt-1 text-sm text-slate-600">

@@ -1,5 +1,5 @@
 import React from 'react';
-import campusBg from '../../assets/uc.jpg';
+import campusBg from '../../assets/uc.png';
 
 export default function FeaturesSection() {
   const features = [

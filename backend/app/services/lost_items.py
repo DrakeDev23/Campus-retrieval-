@@ -93,7 +93,7 @@ def _sign(rows: list[LostItem]) -> dict[uuid.UUID, str]:
     return {rid: urls[key] for rid, key in keys.items() if key in urls}
 
 
-def to_responses(db: Session, rows: list[LostItem], viewer: User) -> list:
+def to_responses(db: Session, rows: list[LostItem], viewer: User | None) -> list:
     admin = is_admin(viewer)
     reporters = users_by_id(db, (r.user_id for r in rows)) if admin else {}
     matched = {}
@@ -103,7 +103,7 @@ def to_responses(db: Session, rows: list[LostItem], viewer: User) -> list:
     urls = _sign(rows)
     out = []
     for r in rows:
-        mine = r.user_id == viewer.id
+        mine = viewer is not None and r.user_id == viewer.id
         full = admin or mine  # the owner and staff see the stored text; everyone else sees it masked
         sensitive = is_sensitive_category(r.category)
         data = {
@@ -141,11 +141,11 @@ def to_responses(db: Session, rows: list[LostItem], viewer: User) -> list:
     return out
 
 
-def to_response(db: Session, report: LostItem, viewer: User):
+def to_response(db: Session, report: LostItem, viewer: User | None):
     return to_responses(db, [report], viewer)[0]
 
 
-def to_page(db: Session, rows: list[LostItem], viewer: User, page: int, page_size: int, total: int) -> Page:
+def to_page(db: Session, rows: list[LostItem], viewer: User | None, page: int, page_size: int, total: int) -> Page:
     return Page(items=to_responses(db, rows, viewer), page=page, page_size=page_size, total=total)
 
 
@@ -166,11 +166,11 @@ def _reporter_listed(db: Session, report: LostItem) -> bool:
     return owner is not None and owner.is_active and owner.deleted_at is None
 
 
-def get_visible(db: Session, viewer: User, report_id: uuid.UUID) -> LostItem:
-    """Owner and administrators: any report. Other students: active reports only. Anything else is a 404, so a
-    private report looks the same as one that does not exist."""
+def get_visible(db: Session, viewer: User | None, report_id: uuid.UUID) -> LostItem:
+    """Owner and administrators: any report. Other students and anonymous visitors: active reports only.
+    Anything else is a 404, so a private report looks the same as one that does not exist."""
     report = _load(db, report_id)
-    if is_admin(viewer) or report.user_id == viewer.id:
+    if is_admin(viewer) or (viewer is not None and report.user_id == viewer.id):
         return report
     if report.status not in ACTIVE_LOST_ITEM_STATUSES or not _reporter_listed(db, report):
         raise not_found("lost_item", report_id)
@@ -214,7 +214,7 @@ def _require_open(report: LostItem, action: str) -> None:
 
 def list_reports(
     db: Session,
-    viewer: User,
+    viewer: User | None,
     *,
     mine: bool = False,
     keyword: str | None = None,
@@ -229,7 +229,7 @@ def list_reports(
     admin = is_admin(viewer)
     stmt = select(LostItem).where(LostItem.deleted_at.is_(None))
     if mine:
-        stmt = stmt.where(LostItem.user_id == viewer.id)
+        stmt = stmt.where(LostItem.user_id == viewer.id)  # `/lost-items/mine` is authenticated, so viewer is set
         if status is not None:
             stmt = stmt.where(LostItem.status == status)
     elif admin:
@@ -261,9 +261,15 @@ def list_reports(
             fields.append(LostItem.user_id.in_(people))
         text_match = or_(*fields)
         if not admin:
-            # Other people's reports match on the masked text only (nothing for ID/wallet/document reports), so
-            # partial queries cannot recover what the response hides. Same rule as the found-item catalog.
-            text_match = or_(and_(LostItem.user_id == viewer.id, text_match), LostItem.search_text.like(pattern, escape="\\"))
+            # Other people's reports (and anonymous catalog searches) match on the masked text only (nothing for
+            # ID/wallet/document reports), so partial queries cannot recover what the response hides. Same rule
+            # as the found-item catalog. Owners still match their own full text.
+            masked_match = LostItem.search_text.like(pattern, escape="\\")
+            text_match = (
+                or_(and_(LostItem.user_id == viewer.id, text_match), masked_match)
+                if viewer is not None
+                else masked_match
+            )
         stmt = stmt.where(or_(text_match, LostItem.category.like(pattern, escape="\\")))
     if category:
         stmt = stmt.where(LostItem.category == normalize_category(category))

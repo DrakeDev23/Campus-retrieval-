@@ -4,6 +4,7 @@ import { ROLE } from './constants/enums';
 import { ROUTES } from './routes/paths';
 import { RequireAuth, RequireRole, RoleHomeRedirect } from './auth/guards';
 import PublicLayout from './components/app/PublicLayout';
+import CatalogLayout from './components/app/CatalogLayout';
 import AppLayout from './components/app/AppLayout';
 import HomePage from './features/home/HomePage';
 import { lazyPage } from './routes/lazyPage';
@@ -19,6 +20,7 @@ const AdminInvitePage = lazyPage(() => import('./features/auth/AdminInvitePage')
 const AdministratorsPage = lazyPage(() => import('./features/admin/AdministratorsPage'));
 const StudentHomePage = lazyPage(() => import('./features/home/StudentHomePage'));
 const AdminHomePage = lazyPage(() => import('./features/admin/AdminHomePage'));
+const ItemCatalogPage = lazyPage(() => import('./features/items/ItemCatalogPage'));
 const ItemSearchPage = lazyPage(() => import('./features/items/ItemSearchPage'));
 const ItemDetailPage = lazyPage(() => import('./features/items/ItemDetailPage'));
 const ClaimItemPage = lazyPage(() => import('./features/claims/ClaimItemPage'));
@@ -47,21 +49,25 @@ export default function App() {
       <Route path={ROUTES.adminLogin} element={<AdminLoginPage />} />
       <Route path={ROUTES.adminAcceptInvite} element={<AdminInvitePage />} />
 
+      <Route element={<CatalogLayout />}>
+        <Route path={ROUTES.catalog} element={<ItemCatalogPage />} />
+        <Route path={ROUTES.items} element={<ItemSearchPage />} />
+        <Route path={ROUTES.itemDetail} element={<ItemDetailPage />} />
+        <Route path={ROUTES.lostItems} element={<LostItemsPage />} />
+        <Route path={ROUTES.lostItemDetail} element={<LostItemDetailPage />} />
+      </Route>
+
       <Route element={<RequireAuth />}>
         <Route path={ROUTES.appHome} element={<RoleHomeRedirect />} />
         <Route element={<AppLayout />}>
-          <Route path={ROUTES.items} element={<ItemSearchPage />} />
-          <Route path={ROUTES.itemDetail} element={<ItemDetailPage />} />
           <Route path={ROUTES.reportNew} element={<ReportFormPage />} />
           <Route path={ROUTES.reportDetail} element={<ReportDetailPage />} />
-          <Route path={ROUTES.lostItemDetail} element={<LostItemDetailPage />} />
           <Route path={ROUTES.claimDetail} element={<ClaimDetailPage />} />
           <Route path={ROUTES.messages} element={<MessagesPage />} />
           <Route path={ROUTES.messageThread} element={<ClaimChatPage />} />
           <Route path={ROUTES.settings} element={<SettingsPage />} />
           <Route element={<RequireRole roles={[ROLE.STUDENT]} />}>
             <Route path={ROUTES.studentHome} element={<StudentHomePage />} />
-            <Route path={ROUTES.lostItems} element={<LostItemsPage />} />
             <Route path={ROUTES.lostItemNew} element={<LostItemFormPage />} />
             <Route path={ROUTES.myReports} element={<MyReportsPage />} />
             <Route path={ROUTES.claimItem} element={<ClaimItemPage />} />

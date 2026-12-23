@@ -6,11 +6,11 @@ from datetime import date
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin, require_student
+from app.api.deps import get_current_user, get_optional_current_user, require_admin, require_student
 from app.api.pagination import MessageWindow, PageParams, message_window, page_params
 from app.api.v1.endpoints._helpers import optional_image, parse_form, queue_emails
 from app.core.database import get_db
-from app.core.rate_limit import user_rate_limit
+from app.core.rate_limit import optional_user_rate_limit, user_rate_limit
 from app.models.enums import LostItemStatus
 from app.models.user import User
 from app.schemas.claim_message import MessageCreate
@@ -31,7 +31,7 @@ router = APIRouter(tags=["Lost items"])
 _admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
 _change_limit = Depends(user_rate_limit("report_change", "RATE_LIMIT_WRITE_PER_MINUTE"))
 LostItemOut = LostItemAdminResponse | LostItemOwnerResponse | LostItemPublic
-search_limit = Depends(user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE"))
+search_limit = Depends(optional_user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE"))
 
 
 def _filters(
@@ -81,10 +81,10 @@ def list_lost_items(
     reporter_id: uuid.UUID | None = Query(None),
     filters: dict = Depends(_filters),
     paging: PageParams = Depends(page_params),
-    user: User = Depends(get_current_user),
+    user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ):
-    """Students: other students' open and potential-match reports. Administrators: every report."""
+    """Anyone: active reports with public details. Students also see their own. Administrators: every report."""
     if reporter_id is not None and not is_admin(user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only administrators can filter by reporter.")
     rows, total = lost_items.list_reports(
@@ -106,7 +106,7 @@ def my_lost_items(
 
 
 @router.get("/lost-items/{report_id}", response_model=LostItemOut)
-def get_lost_item(report_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_lost_item(report_id: uuid.UUID, user: User | None = Depends(get_optional_current_user), db: Session = Depends(get_db)):
     return lost_items.to_response(db, lost_items.get_visible(db, user, report_id), user)
 
 
