@@ -378,7 +378,7 @@ def test_upgrade_waits_for_the_migration_lock(engine):
     output = proc.communicate(timeout=120)[0]
     assert proc.returncode == 0, output
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0009"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0010"
 
 
 def test_pickup_pin_tables_and_constraints_exist(engine):
@@ -584,20 +584,20 @@ def test_upgrade_keeps_existing_claims_and_pins_and_the_flow_still_works(engine,
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE items, users CASCADE"))
     with Session() as db:
-        admin = User(clerk_user_id="ma", email="ma@campus.edu", role="administrator")
-        student = User(clerk_user_id="ms", email="ms@campus.edu", role="student")
-        db.add_all([admin, student])
-        db.flush()
-        item_id = uuid.uuid4()  # plain SQL: the Item model already has columns that revision 0003 does not
+        # plain SQL: the User and Item models already have columns that revision 0003 does not
+        admin_id, student_id, item_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        db.execute(
+            text("INSERT INTO users (id, clerk_user_id, email, role, is_active, created_at, updated_at) VALUES (:a, 'ma', 'ma@campus.edu', 'administrator', true, now(), now()), (:s, 'ms', 'ms@campus.edu', 'student', true, now(), now())"),
+            {"a": admin_id, "s": student_id},
+        )
         db.execute(
             text("INSERT INTO items (id, reported_by_user_id, category, title, item_status, created_at, updated_at) VALUES (:i, :a, 'phone', 'Phone', 'claimed', now(), now())"),
-            {"i": item_id, "a": admin.id},
+            {"i": item_id, "a": admin_id},
         )
-        claim = Claim(item_id=item_id, claimant_user_id=student.id, claim_message="mine, really", claim_status="approved")
+        claim = Claim(item_id=item_id, claimant_user_id=student_id, claim_message="mine, really", claim_status="approved")
         db.add(claim)
         db.commit()
-        ids = (admin.id, student.id, item_id, claim.id)
-    admin_id, student_id, item_id, claim_id = ids
+        claim_id = claim.id
 
     command.upgrade(cfg, "0004")
     with engine.begin() as conn:

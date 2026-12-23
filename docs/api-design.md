@@ -134,6 +134,9 @@ The system defines two primary roles:
 |---|---|---|
 | View own profile (`/users/me`) | Yes | Yes |
 | Update own profile name (`PATCH /users/me`) | Yes (first/last name only) | Yes (first/last name only) |
+| Search users (`GET /users?q=` name, email or student ID) | No | Yes |
+| Verify a student ID (`PATCH /users/{id}/student-id-verification` `{verified}`) | No | Yes (not own) |
+| Correct or free a student ID (`PATCH /users/{id}/student-id` `{student_id: "digits" or null}`) | No | Yes (not own) |
 | Submit found/missing report (`POST /reports`) | Yes | Yes |
 | Cancel own pending report (`PATCH /reports/{id}/cancel`) | Yes (own report only) | No |
 | Upload photo to report (`POST /reports/{id}/photos`) | Yes (own report only) | Yes |

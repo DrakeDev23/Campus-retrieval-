@@ -3,9 +3,9 @@
 #   ${NGINX_RESOLVER}           DNS server for API_UPSTREAM (Docker: 127.0.0.11). The name is
 #                               re-resolved every 10 s, so a replaced API container's new
 #                               address is picked up without restarting nginx.
-#   ${CONTENT_SECURITY_POLICY}  enforced CSP header value (empty = header not sent)
-#   ${CONTENT_SECURITY_POLICY_REPORT_ONLY}  CSP sent in report-only mode (browser console shows violations,
-#                               nothing is blocked). Image default; set it empty to turn it off.
+#   ${CONTENT_SECURITY_POLICY}  CSP header, sent in addition to the full policy built into index.html
+#                               (scripts/csp.mjs). Both apply, so this one can only make it stricter.
+#   ${CONTENT_SECURITY_POLICY_REPORT_ONLY}  optional policy to try out: violations are reported, nothing is blocked.
 server_tokens off;
 
 map $http_x_request_id $request_id_out {
@@ -26,6 +26,7 @@ server {
 
     client_max_body_size 6m;   # backend MAX_UPLOAD_BYTES (5 MB) plus multipart overhead
 
+    # Strict-Transport-Security: browsers ignore it on plain HTTP, so it only takes effect behind the HTTPS platform.
     # Security headers are set per location: nginx drops server-level add_header in any location
     # that has its own, and /api/ must pass the API's headers through unchanged.
 
@@ -56,6 +57,7 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
         try_files $uri =404;
     }
 
@@ -66,6 +68,7 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
         add_header Permissions-Policy "camera=(self), microphone=(), geolocation=()" always;
         add_header Content-Security-Policy "${CONTENT_SECURITY_POLICY}" always;
         add_header Content-Security-Policy-Report-Only "${CONTENT_SECURITY_POLICY_REPORT_ONLY}" always;

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { contentSecurityPolicy } from './scripts/csp.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -39,6 +40,16 @@ function checkBuildEnv(mode, env) {
   if (problems.length) throw new Error(`Refusing to build (${mode} mode):\n  - ${problems.join('\n  - ')}`);
 }
 
+/** Enforce the policy in built pages. Not on the dev server, whose hot reload needs inline scripts. */
+function cspMeta(env) {
+  const content = contentSecurityPolicy({ publishableKey: env.VITE_CLERK_PUBLISHABLE_KEY, apiBaseUrl: env.VITE_API_BASE_URL });
+  return {
+    name: 'csp-meta',
+    apply: 'build',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content }, injectTo: 'head-prepend' }],
+  };
+}
+
 export default defineConfig(({ command, mode }) => {
   const env = {
     ...loadEnv(mode, root, 'VITE_'),
@@ -51,7 +62,7 @@ export default defineConfig(({ command, mode }) => {
     mode === 'e2e' ? [{ find: /^\.\/auth\/IdentityProvider$/, replacement: path.join(root, 'e2e/support/TestIdentityProvider.jsx') }] : [];
 
   return {
-    plugins: [react()],
+    plugins: [react(), cspMeta(env)],
     resolve: { alias: e2eAlias },
     build: {
       outDir: mode === 'e2e' ? 'dist-e2e' : 'dist',

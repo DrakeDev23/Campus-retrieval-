@@ -107,7 +107,9 @@ All tables use lowercase snake_case naming, consistent with PostgreSQL conventio
 | email | VARCHAR(320) | NOT NULL, UNIQUE | User email address (verified primary address from Clerk, lower case) |
 | first_name | VARCHAR(255) | NULL | Copied from Clerk at first sign-in; editable through `PATCH /users/me` |
 | last_name | VARCHAR(255) | NULL | As above |
-| student_id | VARCHAR(32) | NULL, UNIQUE | Digits of a Clerk username of the form `s<6-10 digits>`; never editable by the user; visible to administrators only |
+| student_id | VARCHAR(32) | NULL, UNIQUE | Digits of a Clerk username of the form `s<6-10 digits>`; never editable by the user; visible to administrators only. An administrator can correct or free it, which also changes the Clerk username |
+| student_id_verified_at | TIMESTAMP WITH TIME ZONE | NULL | When staff compared the number with the physical card. NULL = only what the person typed at sign-up |
+| student_id_verified_by_user_id | UUID | NULL, FK users(id) ON DELETE SET NULL | The administrator who did |
 | role | VARCHAR(32) | NOT NULL | Allowed values: `student`, `administrator`. Administrators are assigned through an invitation (`admin_invitations`) or `python -m app.cli create-admin`, never from client metadata |
 | is_active | BOOLEAN | NOT NULL, DEFAULT true | Account active flag |
 | created_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Audit timestamp |

@@ -159,7 +159,7 @@ export default function ScanHandover({ onDone }) {
               value={personName(result.claimant)}
               sub={result.claimant?.email}
             />
-            <Fact label="Student ID on file" value={result.claimant?.student_id || 'Not on file'} mono />
+            <Fact label="Student ID on file" value={result.claimant?.student_id || 'Not on file'} sub={result.claimant?.student_id && (result.claimant.student_id_verified_at ? 'Card checked before' : 'Never checked against a card')} mono />
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Claim</dt>
               <dd className="mt-1">

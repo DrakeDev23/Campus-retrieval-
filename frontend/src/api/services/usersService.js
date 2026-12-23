@@ -11,12 +11,21 @@ export function updateMe({ firstName, lastName }) {
   return apiClient.patch('/users/me', { json });
 }
 
-export function listUsers({ role, page, pageSize } = {}, { signal } = {}) {
-  return apiClient.get('/users', { query: { role, page, page_size: pageSize }, signal });
+export function listUsers({ role, q, page, pageSize } = {}, { signal } = {}) {
+  return apiClient.get('/users', { query: { role, q, page, page_size: pageSize }, signal });
 }
 
 export function setUserActive(userId, isActive) {
   return apiClient.patch(`/users/${encodeURIComponent(userId)}/status`, { json: { is_active: isActive } });
+}
+
+export function setStudentIdVerified(userId, verified) {
+  return apiClient.patch(`/users/${encodeURIComponent(userId)}/student-id-verification`, { json: { verified } });
+}
+
+/** `null` frees the number so its real owner can register. */
+export function setStudentId(userId, studentId) {
+  return apiClient.patch(`/users/${encodeURIComponent(userId)}/student-id`, { json: { student_id: studentId } });
 }
 
 export function deleteMyAccount() {

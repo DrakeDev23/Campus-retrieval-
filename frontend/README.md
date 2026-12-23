@@ -166,14 +166,14 @@ docker run -p 8080:8080 -e API_UPSTREAM=http://api:8000 campus-web
 - `API_UPSTREAM`: where nginx proxies `/api/`. The browser calls the API on the same origin, so
   no CORS preflight is needed, but `BACKEND_CORS_ORIGINS` must still list the site origin
   because it is also the allow-list for the Clerk token's `azp` claim.
-- `CONTENT_SECURITY_POLICY`: enforced header value, empty by default because the right policy
-  depends on your Clerk Frontend API host (a custom domain such as `clerk.example.edu` in
-  production) and Supabase project host (`https://<project-ref>.supabase.co`, where signed photo URLs point; the default report-only policy allows `https://*.supabase.co` for images).
-- `CONTENT_SECURITY_POLICY_REPORT_ONLY`: the image ships a default policy in **report-only**
-  mode. Browsers log violations in the console and block nothing. It has not been checked
-  against a live Clerk instance. To enforce: open the deployed site with the console open, add
-  your Clerk and Supabase hosts to the policy until no violations remain, then set the result as
-  `CONTENT_SECURITY_POLICY`. Until then the site has no enforced CSP.
+- Content-Security-Policy: every production build enforces one through a `<meta>` tag in `index.html`, on any host.
+  `scripts/csp.mjs` builds it: the Clerk host comes from `VITE_CLERK_PUBLISHABLE_KEY` (so a live key on
+  `clerk.example.edu` needs no extra setup) and photos may load from `https://*.supabase.co`. To allow another host,
+  edit that file and rebuild.
+- `CONTENT_SECURITY_POLICY`: extra enforced header (default: no framing, no plugins, same-origin `<base>`). Both
+  policies apply, so it can only make things stricter. `vercel.json` sends the same header.
+- `CONTENT_SECURITY_POLICY_REPORT_ONLY`: optional policy to try out; empty by default.
+- `Strict-Transport-Security` is sent by nginx and `vercel.json`. Browsers act on it only over HTTPS.
 - nginx sets `X-Forwarded-For` to the connecting address. If a load balancer sits in front,
   configure `set_real_ip_from` for it.
 - `/healthz` is the container health check. `index.html` is served `no-cache`; `/assets/*` is

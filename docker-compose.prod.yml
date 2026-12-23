@@ -61,8 +61,8 @@ services:
     image: campus-retrieval-web:${IMAGE_TAG:-latest}
     environment:
       API_UPSTREAM: http://api:8000
-      CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-}
-      # CONTENT_SECURITY_POLICY_REPORT_ONLY keeps the image default (a report-only policy). Add it here to change it.
+      CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-frame-ancestors 'none'; object-src 'none'; base-uri 'self'}
+      # The full policy is built into index.html (frontend/scripts/csp.mjs); this header adds what a <meta> tag cannot do.
     ports:
       - "8080:8080"
     networks: [internal]

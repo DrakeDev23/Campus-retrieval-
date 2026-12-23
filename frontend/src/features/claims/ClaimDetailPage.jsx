@@ -170,7 +170,7 @@ function AdminClaimFacts({ claim }) {
   const rows = [
     ['Claimant', personName(claim.claimant)],
     ['Email', claim.claimant?.email],
-    ['Student ID', claim.claimant?.student_id || 'Not on file'],
+    ['Student ID', claim.claimant?.student_id ? `${claim.claimant.student_id} (${claim.claimant.student_id_verified_at ? 'verified' : 'not verified'})` : 'Not on file'],
     ['Review note', claim.review_note],
     ['Pickup reference', claim.pickup_reference],
   ].filter(([, v]) => v);

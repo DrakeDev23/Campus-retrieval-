@@ -86,6 +86,26 @@ test('administrator deactivates and reactivates a student', async ({ signedIn })
   expect((await bob.get('items')).status).toBe(200);
 });
 
+test('administrator verifies a student ID, and frees one used by the wrong person', async ({ signedIn }) => {
+  const page = await signedIn(ADMIN);
+  await page.goto('/admin?tab=users');
+  await page.getByLabel('Find a user').fill('2024000222');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('bob.e2e@example.test')).toBeVisible();
+  await expect(page.getByText('alice.e2e@example.test')).toHaveCount(0);
+
+  await page.getByRole('button', { name: /student ID of Bob Cruz/ }).click();
+  await page.getByRole('radio', { name: /compared the physical card/ }).check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('ID verified', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: /student ID of Bob Cruz/ }).click();
+  await page.getByRole('radio', { name: /Free this number/ }).check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Student ID 2024000222 is free. Its owner can register now.')).toBeVisible();
+  await expect(page.getByText('No matching users')).toBeVisible();
+});
+
 test('responses carry request IDs and security headers', async () => {
   const ctx = await request.newContext();
   const raw = await ctx.get(`${API_URL}/api/v1/items`, { headers: { Authorization: `Bearer test:${ALICE}` } });

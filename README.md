@@ -89,11 +89,12 @@ Behaviour worth knowing:
 - Requests are rate limited per account and per kind of action, with a high ceiling per address. Counters are in process memory; set `RATE_LIMIT_BACKEND=database` before running more than one worker or replica.
 - Approving a claim rejects competing pending claims. An administrator can release a claimed item that was not collected (`PATCH /items/{id}/status` with `active`).
 - Deleting an account anonymises the local record. The Clerk identity must be deleted separately in Clerk.
+- Student IDs are what people type at sign-up, so they show as "ID not verified" until staff compare the physical card (Users tab, or automatically when a handover with the ID check completes). If someone used another student's number, an administrator frees or corrects it in the Users tab.
 - There is no mock API or seeded data in the application. Sign-in is Clerk only.
 - QR handover (primary): after approval an administrator sends a signed pickup QR through the claim's Messages thread (valid 72 hours, a new one revokes the old one). The student shows it with their student ID. The administrator scans it (handheld scanner or camera) in the Handover tab, reviews the claim, ticks that the physical ID was checked and confirms. Scanning alone never releases the item, and a code works once. If the QR cannot be scanned, manual handover needs the ID check and a reason. See `docs/api-design.md` section 20.
 - Legacy pickup PIN: the student-generated 6-digit PIN stays available while `PICKUP_PIN_ENABLED=true` (default) so it can serve as a rollback path. Set it to `false` once the QR flow is verified. See `docs/api-design.md` section 19.
 - Faculty roles, department routing, proxy pickup, message attachments, read receipts, printable release receipts and separate floor/room fields are Phase 2 (`docs/product-manager-specification.md` §11).
-- The nginx image sends a report-only Content-Security-Policy by default. Enforce one after checking it against your Clerk and Supabase hosts (`frontend/README.md`).
+- Production builds enforce a Content-Security-Policy whose Clerk host is taken from the publishable key (`frontend/README.md`).
 
 ## Running and deploying
 
