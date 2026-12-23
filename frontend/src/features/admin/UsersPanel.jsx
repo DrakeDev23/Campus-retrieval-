@@ -12,8 +12,10 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import FormError from '../../components/ui/FormError';
 import Notice from '../../components/ui/Notice';
 import StatusBadge from '../../components/ui/StatusBadge';
-import { dangerButton, secondaryButton } from '../../components/ui/styles';
+import { dangerButton, fieldClass, labelClass, linkClass, secondaryButton } from '../../components/ui/styles';
 import { personName } from '../home/displayName';
+import StudentIdBadge from './StudentIdBadge';
+import StudentIdDialog from './StudentIdDialog';
 import Pagination from '../items/Pagination';
 import { formatTimestamp } from '../items/format';
 
@@ -25,7 +27,10 @@ export default function UsersPanel() {
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState(null);
   const [done, setDone] = useState(null);
-  const params = { page, pageSize: PAGE_SIZE };
+  const [idTarget, setIdTarget] = useState(null);
+  const [typed, setTyped] = useState('');
+  const [q, setQ] = useState('');
+  const params = { q, page, pageSize: PAGE_SIZE };
   const query = useQuery({
     queryKey: queryKeys.users.list(params),
     queryFn: ({ signal }) => listUsers(params, { signal }),
@@ -47,6 +52,25 @@ export default function UsersPanel() {
         Deactivating an account blocks sign-in and withdraws its pending claims and reports. It can be reversed. Only an administrator can
         change an account.
       </p>
+      <form
+        role="search"
+        className="flex flex-col gap-2 sm:flex-row sm:items-end"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setPage(1);
+          setQ(typed.trim());
+        }}
+      >
+        <div className="sm:w-80">
+          <label htmlFor="user-search" className={labelClass}>
+            Find a user
+          </label>
+          <input id="user-search" type="search" maxLength={200} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, email or student ID" className={fieldClass} />
+        </div>
+        <button type="submit" className={secondaryButton}>
+          Search
+        </button>
+      </form>
       {done && (
         <Notice tone="success" onDismiss={() => setDone(null)}>
           {done}
@@ -57,7 +81,10 @@ export default function UsersPanel() {
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.data.items.length === 0 ? (
-        <EmptyState title="No users yet" message="Accounts appear here after people sign in for the first time." />
+        <EmptyState
+          title={q ? 'No matching users' : 'No users yet'}
+          message={q ? 'Try a different name, email or student ID.' : 'Accounts appear here after people sign in for the first time.'}
+        />
       ) : (
         <>
           <div className="overflow-x-auto bg-white rounded-2xl border border-slate-200">
@@ -67,6 +94,9 @@ export default function UsersPanel() {
                 <tr>
                   <th scope="col" className="px-4 py-3">
                     User
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    Student ID
                   </th>
                   <th scope="col" className="px-4 py-3">
                     Role
@@ -90,6 +120,17 @@ export default function UsersPanel() {
                       <td className="px-4 py-3">
                         <p className="font-medium text-slate-900">{label}</p>
                         <p className="text-xs text-slate-500 break-all">{u.email}</p>
+                      </td>
+                      <td data-label="Student ID" className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-slate-900">{u.student_id || 'None'}</span>
+                          <StudentIdBadge person={u} />
+                          {u.id !== me.id && (
+                            <button type="button" className={`${linkClass} min-h-[44px]`} aria-label={`Check or change the student ID of ${label}`} onClick={() => setIdTarget({ user: u, name: label })}>
+                              Check / change
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td data-label="Role" className="px-4 py-3 text-slate-700">{ROLE_LABEL[u.role] || u.role}</td>
                       <td data-label="Status" className="px-4 py-3">
@@ -123,6 +164,17 @@ export default function UsersPanel() {
             disabled={query.isPlaceholderData}
           />
         </>
+      )}
+      {idTarget && (
+        <StudentIdDialog
+          {...idTarget}
+          onCancel={() => setIdTarget(null)}
+          onDone={(text) => {
+            setIdTarget(null);
+            setDone(text);
+            invalidateKeys(queryClient, queryKeys.users.all, queryKeys.claims.all, queryKeys.items.all, queryKeys.reports.all);
+          }}
+        />
       )}
       <ConfirmDialog
         open={Boolean(target)}

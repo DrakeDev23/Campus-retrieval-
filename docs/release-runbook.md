@@ -19,7 +19,7 @@ AWS S3 is no longer used or required: there is no AWS variable, no `boto3` depen
 
 Constraints that must hold in every deployed environment:
 - Run exactly one API container (`WEB_CONCURRENCY=1`). Queued e-mails are lost if the process stops, and rate-limit counters are in process memory unless `RATE_LIMIT_BACKEND=database`.
-- TLS and HSTS are provided by the platform in front of nginx (nginx serves plain HTTP on 8080).
+- TLS is provided by the platform in front of nginx (nginx serves plain HTTP on 8080 and sends the HSTS header, which the platform must pass through).
 - Migrations (`alembic upgrade head`) run once, before the new API starts, over a **direct** (non-pooled) database connection.
 
 ## 2. Environment and secrets
@@ -57,7 +57,7 @@ Create one Supabase project per environment, used only for this system. The serv
 1. Dashboard, Storage, **New bucket**: name `campus-lost-and-found` (or your `SUPABASE_STORAGE_BUCKET`), **Public bucket: off**, file size limit 5 MB, allowed MIME types `image/jpeg, image/png, image/webp`.
 2. Do **not** add any storage policy. With no policy on `storage.objects`, nobody except the service role can read or write, and browsers get photos only through signed URLs from the API.
 3. Dashboard, Project Settings, API Keys: copy the project URL and the **secret** key into the backend environment only.
-4. Add the project host to the web CSP (`img-src https://*.supabase.co` is already in the default report-only policy).
+4. The web CSP already allows `https://*.supabase.co` for images; for another storage host edit `frontend/scripts/csp.mjs`.
 5. With the API environment loaded, prove the bucket works and is private:
 
 ```bash
@@ -126,7 +126,7 @@ SOURCE_DATABASE_URL=... RESTORE_DATABASE_URL=.../campus_restore_scratch ops/back
 3. Rehearse the restore once on a scratch database with `ops/backup-restore-check.sh` (it dumps the source, restores into a disposable database whose name contains `scratch`, `restore` or `test`, and compares the Alembic revision and every table's row count). It only reads the source and refuses to run against the same database.
 4. Record the current revision (`alembic current`) so the rollback target is known.
 
-**Rollback.** The release migrations 0004, 0005, 0006, 0007, 0008 and 0009 are additive (new tables, new columns with defaults, indexes, one foreign key). Migration 0007 adds `handover_tokens` and `claim_messages.kind` (default `text`), so the previous image still reads and writes messages normally. Migration 0008 adds `lost_items` and `lost_item_messages` with their indexes, check/unique constraints and foreign keys; it does not touch existing tables, columns or rows, and does not remove the PIN tables. The previous API image keeps working against the new schema, so the normal rollback is **redeploy the previous image tag**. Restore from the backup only if data was damaged. Do not run `alembic downgrade` in production: it drops the PIN, QR handover and Lost Items tables and their records.
+**Rollback.** The release migrations 0004, 0005, 0006, 0007, 0008, 0009 and 0010 are additive (new tables, new columns with defaults, indexes, one foreign key). Migration 0007 adds `handover_tokens` and `claim_messages.kind` (default `text`), so the previous image still reads and writes messages normally. Migration 0008 adds `lost_items` and `lost_item_messages` with their indexes, check/unique constraints and foreign keys; it does not touch existing tables, columns or rows, and does not remove the PIN tables. The previous API image keeps working against the new schema, so the normal rollback is **redeploy the previous image tag**. Restore from the backup only if data was damaged. Do not run `alembic downgrade` in production: it drops the PIN, QR handover and Lost Items tables and their records.
 
 **Migration 0008 (Lost Items) upgrade and downgrade.** Upgrade from `0007` to `0008` only creates `lost_items` and `lost_item_messages`; legacy `item_reports` with `report_type = 'missing'` remain unchanged and are not backfilled. Downgrade from `0008` to `0007` drops `lost_item_messages` and `lost_items` (including their indexes and constraints), which deletes every lost-item report and message, so take a backup first. The downgrade does **not** delete Supabase Storage photo objects under `lost-items/`; purge any retained objects manually from the private bucket after a downgrade if they should not remain.
 
@@ -148,11 +148,11 @@ The indexes are built inside the migration transaction, which blocks writes to `
    ```
 2. Create the staging database, Supabase project and bucket (section 3), Clerk test instance and Resend domain. Fill `backend/.env.production` with **staging** values and `ENVIRONMENT=staging`.
 3. `python -m app.preflight` runs automatically at container start and refuses an unsafe configuration.
-4. Migrate: `docker compose -f docker-compose.prod.yml --profile ops run --rm migrate` (direct database URL). Check `alembic current` shows `0009 (head)`.
+4. Migrate: `docker compose -f docker-compose.prod.yml --profile ops run --rm migrate` (direct database URL). Check `alembic current` shows `0010 (head)`.
 5. Start the API and web: `docker compose -f docker-compose.prod.yml up -d api web`. Wait for `/api/v1/health/ready`.
 6. Create the first administrator: `docker compose -f docker-compose.prod.yml run --rm api python -m app.cli create-admin --email <email> [--no-invite-email]`.
 7. Run `check-storage` (section 3), then the smoke checklist (section 9).
-8. Watch the browser console for CSP report-only violations while using the site, add the Clerk and Supabase hosts the console reports, then set the enforced `CONTENT_SECURITY_POLICY` (see `frontend/README.md`).
+8. Sign in, sign up and open a photo with the browser console open: there must be no CSP violations. If a host is missing, add it in `frontend/scripts/csp.mjs` and rebuild.
 
 ## 8. Production deployment (to be run by the owner after approval)
 
@@ -308,7 +308,7 @@ Run the whole rehearsal on **staging** before the release, and the same steps ag
    export DATABASE_URL="<direct URL of the rehearsal branch>"
    cd backend && alembic current && alembic upgrade head && alembic current && alembic check
    ```
-   Expect `0009 (head)` and "No new upgrade operations detected". Then point a staging API at that branch and run the smoke checklist (section 9). Do not run `alembic downgrade` on staging branches you want to keep: it drops the PIN, QR handover and Lost Items tables.
+   Expect `0010 (head)` and "No new upgrade operations detected". Then point a staging API at that branch and run the smoke checklist (section 9). Do not run `alembic downgrade` on staging branches you want to keep: it drops the PIN, QR handover and Lost Items tables.
 8. **Clean up.** Delete the rehearsal branches and the scratch database (`DROP DATABASE campus_restore_scratch`), and remove local dump files you no longer need.
 9. **Record evidence:** date, person, Neon branch name, dump size, restore duration, revision before and after, result of the script. Attach it to the release sign-off. The release does not proceed without it.
 

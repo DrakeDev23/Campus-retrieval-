@@ -31,6 +31,7 @@ ADMIN_ONLY = {
     ("GET", "/admin/administrators"), ("POST", "/admin/administrators"),
     ("PATCH", "/admin/administrators/{user_id}"), ("DELETE", "/admin/administrators/invitations/{invitation_id}"),
     ("PATCH", "/claims/{claim_id}/review"), ("GET", "/users"), ("PATCH", "/users/{user_id}/status"),
+    ("PATCH", "/users/{user_id}/student-id"), ("PATCH", "/users/{user_id}/student-id-verification"),
     ("POST", "/claims/{claim_id}/pickup-pin/verify"),
 }
 STUDENT_ONLY = {("POST", "/claims"), ("PATCH", "/claims/{claim_id}/withdraw"), ("POST", "/claims/{claim_id}/pickup-pin")}

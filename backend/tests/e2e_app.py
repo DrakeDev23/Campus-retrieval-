@@ -49,6 +49,7 @@ from app.core import database  # noqa: E402
 from app.core.clerk_auth import get_clerk_user_id, get_optional_clerk_user_id  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import User  # noqa: E402
+from app.services import clerk_users  # noqa: E402
 from app.services import email as notifications  # noqa: E402
 from app.services import storage  # noqa: E402
 from tests.fake_supabase import FakeSupabase  # noqa: E402
@@ -71,6 +72,7 @@ def _record_email(message) -> bool:
 
 
 notifications.deliver = _record_email
+clerk_users.set_username = lambda *_: None  # accepts every student ID change
 
 
 def _test_clerk_user_id(request: Request) -> str:

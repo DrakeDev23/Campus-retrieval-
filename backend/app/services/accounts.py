@@ -108,6 +108,7 @@ def delete_account(db: Session, user: User) -> None:
     clerk_user_id = user.clerk_user_id
     user.email = f"deleted-{user.id}@deleted.invalid"
     user.first_name = user.last_name = user.student_id = None
+    user.student_id_verified_at = user.student_id_verified_by_user_id = None
     user.is_active = False
     user.deleted_at = utcnow()
     db.commit()

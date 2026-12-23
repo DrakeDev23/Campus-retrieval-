@@ -46,7 +46,7 @@ from app.models.item import Item
 from app.models.user import User
 from app.schemas.handover import HandoverConfirmResult, HandoverScanResult, HandoverState, HandoverStatus
 from app.schemas.user import UserSummary
-from app.services import authz, claims, privacy
+from app.services import authz, claims, privacy, student_ids
 from app.services import email as notifications
 from app.services.common import utcnow
 
@@ -251,6 +251,8 @@ def confirm(db: Session, admin: User, claim_id: uuid.UUID, raw: str, id_verified
     emails = [notifications.handover_confirmed(claimant.email, privacy.display_title(item))] if claimant else []
     db.commit()
     audit.record("handover_confirmed", admin.id, "claim", claim.id, item_id=item.id, token_id=token.id, via="qr", id_verified=True, at=now.isoformat())
+    if claimant is not None:
+        student_ids.verified_at_handover(db, admin.id, claimant.id, claimant.student_id)
     return result, emails
 
 

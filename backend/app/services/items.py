@@ -16,7 +16,7 @@ from app.models.user import User
 from app.schemas.common import Page
 from app.schemas.item import ItemAdminDetail, ItemAdminSummary, ItemCreate, ItemDetail, ItemStatusUpdate, ItemSummary, ItemUpdate
 from app.core.errors import api_error
-from app.services import authz, email as notifications, handover, photos, privacy, storage
+from app.services import authz, email as notifications, handover, photos, privacy, storage, student_ids
 from app.services.common import escape_like, is_admin, lock_row, not_found, unprocessable, users_by_id, utcnow
 
 _MANUAL_TRANSITIONS = {
@@ -255,6 +255,9 @@ def change_status(db: Session, admin: User, item_id: uuid.UUID, body: ItemStatus
             audit.record("handover_confirmed", admin.id, "claim", claim.id, item_id=item.id, via="manual", id_verified=True, at=now.isoformat())
 
     claimants = users_by_id(db, (c.claimant_user_id for c in claims))
+    if target == ItemStatus.RESOLVED:
+        for claimant in claimants.values():
+            student_ids.verified_at_handover(db, admin.id, claimant.id, claimant.student_id)
     build = {
         ItemStatus.ARCHIVED: notifications.claim_rejected,
         ItemStatus.RESOLVED: notifications.handover_confirmed,

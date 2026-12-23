@@ -16,6 +16,7 @@ import FormError from '../../components/ui/FormError';
 import Notice from '../../components/ui/Notice';
 import { cardPadded, dangerButton, fieldClass, labelClass, linkClass, successButton } from '../../components/ui/styles';
 import { personName } from '../home/displayName';
+import StudentIdBadge from './StudentIdBadge';
 import Pagination from '../items/Pagination';
 import { formatTimestamp } from '../items/format';
 import { SendPickupQrButton, useHandover } from '../claims/HandoverQrCard';
@@ -138,6 +139,9 @@ function HandoverCard({ item, onDone, pickupPin }) {
             <dd className="text-xs text-slate-500 break-all">
               {approved.claimant?.email}
               {approved.claimant?.student_id && ` · ID ${approved.claimant.student_id}`}
+            </dd>
+            <dd className="mt-1">
+              <StudentIdBadge person={approved.claimant} />
             </dd>
           </div>
           <div>

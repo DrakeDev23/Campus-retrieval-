@@ -25,6 +25,10 @@ class ClerkUserHasNoVerifiedEmail(Exception):
     pass
 
 
+class ClerkUsernameTaken(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class ClerkProfile:
     clerk_user_id: str
@@ -70,6 +74,23 @@ def fetch_clerk_profile(clerk_user_id: str) -> ClerkProfile:
         last_name=data.get("last_name") or None,
         student_id=student_id_from_username(data.get("username")),
     )
+
+
+def set_username(clerk_user_id: str, username: str) -> None:
+    """Change the Clerk username (students sign in with `s<student ID>`). Raises ClerkUsernameTaken or ClerkUnavailable."""
+    if not settings.CLERK_SECRET_KEY:
+        raise ClerkUnavailable("CLERK_SECRET_KEY is not set")
+    url = f"{settings.CLERK_API_URL.rstrip('/')}/users/{clerk_user_id}"
+    try:
+        response = httpx.patch(url, json={"username": username}, headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"}, timeout=5)
+    except httpx.HTTPError as exc:
+        raise ClerkUnavailable(f"request failed: {type(exc).__name__}") from exc
+    if response.status_code == 200:
+        return
+    # Clerk documents more than one code for a name in use, so match the body and not one exact status.
+    if response.status_code in (400, 409, 422) and any(code in response.text for code in ("form_identifier_exists", "username_exists")):
+        raise ClerkUsernameTaken
+    raise ClerkUnavailable(f"Clerk API returned {response.status_code}")
 
 
 def delete_clerk_user(clerk_user_id: str) -> bool:

@@ -17,6 +17,7 @@ import Notice from '../../components/ui/Notice';
 import { cardPadded, dangerButton, fieldClass, labelClass, linkClass, successButton } from '../../components/ui/styles';
 import ClaimStatusBadge from '../claims/ClaimStatusBadge';
 import { personName } from '../home/displayName';
+import StudentIdBadge from './StudentIdBadge';
 import ItemStatusBadge from '../items/ItemStatusBadge';
 import { formatCalendarDate, formatTimestamp } from '../items/format';
 
@@ -194,6 +195,9 @@ function ClaimReviewCard({ claim, competitors, itemActive, onOutcome }) {
           {claim.claimant?.student_id && ` · ID ${claim.claimant.student_id}`}
         </p>
         <p className="mt-1 text-xs text-slate-500">Submitted {formatTimestamp(claim.submitted_at)}</p>
+        <div className="mt-2">
+          <StudentIdBadge person={claim.claimant} />
+        </div>
       </div>
       <blockquote className="text-sm leading-relaxed text-slate-700 whitespace-pre-line border-l-4 border-slate-200 pl-3">{claim.claim_message}</blockquote>
       <Link to={claimDetailPath(claim.id)} className={linkClass}>
