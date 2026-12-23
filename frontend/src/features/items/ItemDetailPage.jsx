@@ -66,7 +66,7 @@ export default function ItemDetailPage() {
 
   const item = query.data;
   const isOwnReport = Boolean(item.is_own_report);
-  const canClaim = isStudent && !isOwnReport && item.item_status === ITEM_STATUS.ACTIVE;
+  const canClaim = !isAdmin && !isOwnReport && item.item_status === ITEM_STATUS.ACTIVE;
   const facts = [
     ['Found at', item.location_found_or_lost || 'Not recorded'],
     ['Found on', formatCalendarDate(item.found_date)],

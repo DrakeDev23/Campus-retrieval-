@@ -1,4 +1,4 @@
-
+import { ROUTES } from '../../routes/paths.js';
 
 export function safeReturnPath(value) {
   if (typeof value !== 'string' || !value.startsWith('/')) return null;
@@ -8,4 +8,26 @@ export function safeReturnPath(value) {
   } catch {
     return null;
   }
+}
+
+/** Where the auth pages' back link goes when sign-in was required by a catalog action. */
+export function catalogBackPath(value) {
+  const returnTo = safeReturnPath(value);
+  if (!returnTo) return null;
+  const url = new URL(returnTo, window.location.origin);
+  const { pathname } = url;
+  if (pathname === ROUTES.lostItems || pathname.startsWith(`${ROUTES.lostItems}/`)) {
+    return { to: ROUTES.lostItems, label: 'Back to Lost Items Catalog' };
+  }
+  if (pathname === ROUTES.items || pathname.startsWith(`${ROUTES.items}/`)) {
+    return { to: ROUTES.items, label: 'Back to Found Items Catalog' };
+  }
+  if (pathname === ROUTES.reportNew) {
+    const type = url.searchParams.get('type');
+    return type === 'found' || type === 'lost'
+      ? { to: ROUTES.lostItems, label: 'Back to Lost Items Catalog' }
+      : { to: ROUTES.catalog, label: 'Back to Item Catalog' };
+  }
+  if (pathname === ROUTES.catalog) return { to: ROUTES.catalog, label: 'Back to Item Catalog' };
+  return null;
 }

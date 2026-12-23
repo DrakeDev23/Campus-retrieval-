@@ -14,6 +14,7 @@ export const ROUTES = Object.freeze({
   lostItemDetail: '/lost-items/:lostItemId',
   adminLostItems: '/admin/lost-items',
   adminLostItem: '/admin/lost-items/:lostItemId',
+  catalog: '/catalog',
   items: '/browse-found-items',
   itemDetail: '/browse-found-items/:itemId',
   claimItem: '/browse-found-items/:itemId/claim',

@@ -1,5 +1,5 @@
 import React from 'react';
-import campusBg from '../assets/uc.jpg';
+import campusBg from '../assets/uc.png';
 import Breadcrumb from '../components/common/Breadcrumb';
 import HowItWorksSection from '../components/landingPage/HowItWorksSection';
 

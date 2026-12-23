@@ -18,11 +18,12 @@ export function listItems({ keyword, category, location, found, foundFrom, statu
       page_size: pageSize,
     },
     signal,
+    anonymousFallback: true,
   });
 }
 
 export function getItem(itemId, { signal } = {}) {
-  return apiClient.get(itemPath(itemId), { signal });
+  return apiClient.get(itemPath(itemId), { signal, anonymousFallback: true });
 }
 
 export function createItem(fields) {
@@ -46,13 +47,13 @@ export function updateItemStatus(itemId, { itemStatus, note, idVerified }) {
 }
 
 export async function listItemPhotos(itemId, { signal } = {}) {
-  const body = await apiClient.get(`${itemPath(itemId)}/photos`, { signal });
+  const body = await apiClient.get(`${itemPath(itemId)}/photos`, { signal, anonymousFallback: true });
   if (Array.isArray(body)) return body;
   return Array.isArray(body?.items) ? body.items : [];
 }
 
 export function getItemPhoto(itemId, photoId, { signal } = {}) {
-  return apiClient.get(photoPath(itemId, photoId), { signal });
+  return apiClient.get(photoPath(itemId, photoId), { signal, anonymousFallback: true });
 }
 
 export function uploadItemPhoto(itemId, file, { isPrimary } = {}) {

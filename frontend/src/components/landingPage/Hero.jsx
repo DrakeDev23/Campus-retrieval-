@@ -53,7 +53,7 @@ export default function Hero() {
         {/* From lg up the block moves left of the header logo by up to 56px, never closer than 24px to the screen edge. */}
         <div className="lg:ml-[calc(-1*clamp(0px,calc((100vw_-_1100px)/2_+_0.5rem),3.5rem))]">
           <h1
-            className={`max-w-[760px] text-[clamp(2.25rem,4vw,3.5rem)] font-extrabold tracking-tight leading-[1.08] text-[#0f2a5c] ${HALO}`}
+            className="max-w-[760px] text-[clamp(2.25rem,4vw,3.5rem)] font-extrabold tracking-tight leading-[1.08] text-[#0f2a5c]"
           >
             <span className="block [text-wrap:balance]">Lost something on campus?</span>
             <span className="block mt-1 sm:mt-2 text-blue-600 [text-wrap:balance]">We&apos;ll help you find it.</span>
@@ -84,10 +84,10 @@ export default function Hero() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate(ROUTES.items)}
-                className={`w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-white hover:bg-blue-50 active:bg-blue-100 text-blue-700 font-bold text-base border-2 border-blue-600 transition-colors flex items-center justify-center ${focusRing}`}
+                onClick={() => navigate(ROUTES.catalog)}
+                className={`w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-transparent text-blue-700 font-bold text-base border-2 border-blue-600 transition-colors flex items-center justify-center ${focusRing}`}
               >
-                Browse Found Catalog
+                Browse Item Catalog
               </button>
             </div>
 

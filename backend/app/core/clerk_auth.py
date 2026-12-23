@@ -116,6 +116,14 @@ def verify_clerk_token(token: str) -> dict:
     return claims
 
 
+def get_optional_clerk_user_id(request: Request) -> str | None:
+    """FastAPI dependency for public catalog reads: no Authorization header is anonymous (None);
+    a supplied header is still verified and rejected with 401 when it is invalid."""
+    if not request.headers.get("Authorization", "").strip():
+        return None
+    return get_clerk_user_id(request)
+
+
 def get_clerk_user_id(request: Request) -> str:
     """FastAPI dependency: the verified Clerk user ID (`sub`), or 401."""
     if not settings.CLERK_JWKS_URL:

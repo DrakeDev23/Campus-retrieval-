@@ -89,6 +89,17 @@ describe('LostItemsPage', () => {
     expect(api.listLostItems).not.toHaveBeenCalled();
   });
 
+  it('lets anonymous visitors browse the public reports without the personal tab or auth-only calls', async () => {
+    session.current = { user: null, role: null, isStudent: false, isAdmin: false };
+    api.listLostItems.mockResolvedValue({ items: [report()], total: 1, page: 1, page_size: 6 });
+    renderWithProviders(<LostItemsPage />, { route: '/lost-items?tab=mine' });
+    expect(await screen.findByText('Navy backpack')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(api.listLostItems).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 6 }), expect.any(Object));
+    expect(api.listMyLostItems).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Back to catalog' })).toHaveAttribute('href', '/catalog');
+  });
+
   it('paginates after 6 lost items', async () => {
     const user = userEvent.setup();
     api.listLostItems
@@ -223,6 +234,15 @@ describe('LostItemDetailPage', () => {
     expect(await screen.findByText(/Nothing is decided until staff verify/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close report' })).toBeInTheDocument();
+  });
+
+  it('shows public report details to anonymous visitors and invites them to hand in a found item', async () => {
+    session.current = { user: null, role: null, isStudent: false, isAdmin: false };
+    api.getLostItem.mockResolvedValue(report());
+    renderDetail(LostItemDetailPage, '/lost-items/l1');
+    expect(await screen.findByText('Navy backpack')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Report a found item' })).toHaveAttribute('href', '/reports/new?type=found');
+    expect(screen.queryByText('Your report')).toBeNull();
   });
 
   it('shows a not-found state for a report that is not visible', async () => {

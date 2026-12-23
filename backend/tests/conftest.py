@@ -18,7 +18,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core.clerk_auth import get_clerk_user_id
+from app.core.clerk_auth import get_clerk_user_id, get_optional_clerk_user_id
 from app.core.config import settings
 from app.core.database import Base, get_db
 from app.main import app
@@ -133,6 +133,12 @@ def _fake_clerk_user_id(request: Request) -> str:
     return header.removeprefix("Bearer test:")
 
 
+def _fake_optional_clerk_user_id(request: Request) -> str | None:
+    if not request.headers.get("Authorization", "").strip():
+        return None
+    return _fake_clerk_user_id(request)
+
+
 @pytest.fixture
 def client(Session, supabase, emails, monkeypatch):
     from app.core import database
@@ -149,6 +155,7 @@ def client(Session, supabase, emails, monkeypatch):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_clerk_user_id] = _fake_clerk_user_id
+    app.dependency_overrides[get_optional_clerk_user_id] = _fake_optional_clerk_user_id
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

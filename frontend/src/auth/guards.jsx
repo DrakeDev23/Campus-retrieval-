@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { ROLE } from '../constants/enums';
 import { ROUTES } from '../routes/paths';
@@ -41,13 +41,34 @@ function SessionProblem({ error, retry, signOut }) {
   );
 }
 
+function ExpiredSessionRedirect({ from, signOut }) {
+  const [done, setDone] = useState(false);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const redirectUrl = from ? `${ROUTES.signIn}?from=${encodeURIComponent(from)}` : ROUTES.signIn;
+    Promise.resolve(signOut({ redirectUrl }))
+      .catch(() => {})
+      .finally(() => setDone(true));
+  }, [from, signOut]);
+
+  if (done) return <Navigate to={ROUTES.signIn} replace state={{ from }} />;
+  return <PageLoader label="Redirecting to sign in..." />;
+}
+
 export function RequireAuth() {
   const { status, error, retry, signOut, user } = useCurrentUser();
   const location = useLocation();
+  const from = location.pathname + location.search;
 
   if (status === SESSION_STATUS.LOADING) return <PageLoader label="Checking your session..." />;
   if (status === SESSION_STATUS.SIGNED_OUT) {
-    return <Navigate to={ROUTES.signIn} replace state={{ from: location.pathname + location.search }} />;
+    return <Navigate to={ROUTES.signIn} replace state={{ from }} />;
+  }
+  if (status === SESSION_STATUS.ERROR && error?.status === 401) {
+    return <ExpiredSessionRedirect from={from} signOut={signOut} />;
   }
   if (status === SESSION_STATUS.ERROR) return <SessionProblem error={error} retry={retry} signOut={signOut} />;
   if (!user.is_active) {

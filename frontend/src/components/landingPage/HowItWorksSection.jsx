@@ -29,10 +29,10 @@ export default function HowItWorksSection() {
   ];
 
   return (
-    <div id="how-it-works">
+    <div id="how-it-works" className="scroll-mt-24">
       <div className="text-center max-w-3xl mx-auto">
-        <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800 border border-yellow-300 shadow-sm mb-4">
-          <span className="w-1.5 h-1.5 rounded-full bg-yellow-600" />
+        <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 border border-slate-200 mb-4">
+          <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
           How the Process Works
         </div>
 

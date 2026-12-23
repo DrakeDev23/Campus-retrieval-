@@ -105,7 +105,7 @@ test('the bottom navigation reaches every page and signs out; the sidebar stays 
   await nav.getByRole('button', { name: 'More' }).click();
   await sheet.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click();
-  await expect(page).toHaveURL(/\/login|\/$/);
+  await expect(page).toHaveURL(/\/login$/);
 });
 
 test('a double click and a repeated submission create one report', async ({ signedIn }) => {

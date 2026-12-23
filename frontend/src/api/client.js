@@ -7,17 +7,25 @@ export function createApiClient({ transport }) {
     getToken = typeof fn === 'function' ? fn : async () => null;
   }
 
-  async function request(method, path, { query, json, formData, signal } = {}) {
-    const token = await getToken();
-    let result;
+  async function send(method, path, { query, json, formData, signal }, token) {
     try {
-      result = await transport({ method, path, query, json, formData, token, signal });
+      return await transport({ method, path, query, json, formData, token, signal });
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
       throw new ApiError({
         status: NETWORK_ERROR_STATUS,
         message: 'Could not reach the server. Check your connection and try again.',
       });
+    }
+  }
+
+  async function request(method, path, { query, json, formData, signal, anonymousFallback = false } = {}) {
+    const token = await getToken();
+    let result = await send(method, path, { query, json, formData, signal }, token);
+
+    // Public catalog pages must still open when a browser holds an expired token: retry the read as a visitor.
+    if (result.status === 401 && anonymousFallback && token) {
+      result = await send(method, path, { query, json, formData, signal }, null);
     }
 
     if (result.status >= 200 && result.status < 300) return result.body;

@@ -318,7 +318,8 @@ def test_pagination_is_bounded(client, h):
 def test_mine_is_for_students_and_unknown_report_is_404(client, h):
     assert client.get(f"{URL}/mine", headers=h["admin"]).status_code == 403
     assert client.get(f"{URL}/00000000-0000-0000-0000-000000000000", headers=h["alice"]).status_code == 404
-    assert client.get(URL).status_code == 401
+    public = client.get(URL)
+    assert public.status_code == 200 and public.json()["items"] == []
 
 
 # ---- ownership -----------------------------------------------------------------------------------------------

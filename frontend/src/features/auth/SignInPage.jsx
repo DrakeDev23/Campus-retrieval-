@@ -11,7 +11,7 @@ import NotConfigured from './NotConfigured';
 export default function SignInPage() {
   const identity = useIdentity();
   const location = useLocation();
-  const returnTo = safeReturnPath(location.state?.from);
+  const returnTo = safeReturnPath(location.state?.from ?? new URLSearchParams(location.search).get('from'));
 
   if (identity.isLoaded && identity.isSignedIn) {
     return <Navigate to={ROUTES.appHome} replace state={returnTo ? { from: returnTo } : undefined} />;

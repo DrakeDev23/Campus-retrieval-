@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import campusBg from '../../assets/uc.jpg';
+import campusBg from '../../assets/uc.png';
 import { ROUTES } from '../../routes/paths';
 
 export default function Footer() {

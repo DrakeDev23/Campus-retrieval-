@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin
+from app.api.deps import get_optional_current_user, require_admin
 from app.core.database import get_db
 from app.core.rate_limit import user_rate_limit
 from app.models.user import User
@@ -18,7 +18,7 @@ _admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
 
 
 @router.get("/items/{item_id}/photos", response_model=list[PhotoResponse])
-def list_item_photos(item_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_item_photos(item_id: uuid.UUID, user: User | None = Depends(get_optional_current_user), db: Session = Depends(get_db)):
     item = items.visible_item(db, user, item_id)
     if items.photos_hidden_for(user, item):
         return []
@@ -48,7 +48,7 @@ def upload_item_photo(
 
 
 @router.get("/items/{item_id}/photos/{photo_id}", response_model=PhotoResponse)
-def get_item_photo(item_id: uuid.UUID, photo_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_item_photo(item_id: uuid.UUID, photo_id: uuid.UUID, user: User | None = Depends(get_optional_current_user), db: Session = Depends(get_db)):
     return photos.to_response(items.get_photo(db, user, item_id, photo_id), hide_internal=not is_admin(user))
 
 

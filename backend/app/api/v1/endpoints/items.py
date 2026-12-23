@@ -6,11 +6,11 @@ from datetime import date
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin
+from app.api.deps import get_optional_current_user, require_admin
 from app.api.pagination import PageParams, page_params
 from app.api.v1.endpoints._helpers import queue_emails
 from app.core.database import get_db
-from app.core.rate_limit import user_rate_limit
+from app.core.rate_limit import optional_user_rate_limit, user_rate_limit
 from app.models.enums import ItemStatus
 from app.models.user import User
 from app.schemas.claim import ClaimAdminResponse
@@ -21,11 +21,11 @@ from app.services.common import is_admin
 
 router = APIRouter(tags=["Items"])
 _admin_limit = Depends(user_rate_limit("admin", "RATE_LIMIT_ADMIN_PER_MINUTE"))
-search_limit = Depends(user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE"))
+search_limit = Depends(optional_user_rate_limit("search", "RATE_LIMIT_SEARCH_PER_MINUTE"))
 ItemOut = ItemAdminDetail | ItemDetail
 
 
-def _search(viewer: User, db: Session, keyword, category, location, item_status, has_pending_claims, sort, found_from, found_to, paging: PageParams):
+def _search(viewer: User | None, db: Session, keyword, category, location, item_status, has_pending_claims, sort, found_from, found_to, paging: PageParams):
     if not is_admin(viewer) and (
         (item_status is not None and item_status != ItemStatus.ACTIVE) or has_pending_claims is not None
     ):
@@ -62,12 +62,12 @@ def _query_params(
 
 
 @router.get("/items", response_model=Page, dependencies=[search_limit])
-def list_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User | None = Depends(get_optional_current_user), db: Session = Depends(get_db)):
     return _search(user, db, paging=paging, **q)
 
 
 @router.get("/items/search", response_model=Page, dependencies=[search_limit])
-def search_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def search_items(q: dict = Depends(_query_params), paging: PageParams = Depends(page_params), user: User | None = Depends(get_optional_current_user), db: Session = Depends(get_db)):
     return _search(user, db, paging=paging, **q)
 
 
@@ -77,7 +77,7 @@ def create_item(body: ItemCreate, admin: User = Depends(require_admin), db: Sess
 
 
 @router.get("/items/{item_id}", response_model=ItemOut)
-def get_item(item_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_item(item_id: uuid.UUID, user: User | None = Depends(get_optional_current_user), db: Session = Depends(get_db)):
     return items.to_detail(db, items.visible_item(db, user, item_id), user)
 
 

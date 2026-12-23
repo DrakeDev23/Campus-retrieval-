@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +30,10 @@ function renderHero() {
   );
 }
 
-beforeEach(() => resetSecretTaps());
+beforeEach(() => {
+  resetSecretTaps();
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 describe('landing page hero', () => {
   it('has no mascot, rings, help bubble or "Official Campus Lost & Found Portal" badge', () => {
@@ -49,7 +52,7 @@ describe('landing page hero', () => {
     expect(heading).toHaveTextContent("We'll help you find it.");
     expect(screen.getByText(/Search the official found items catalog, report lost belongings, and track your claims with Campus Security\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Report Lost Item' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Browse Found Catalog' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Browse Item Catalog' })).toBeInTheDocument();
   });
 
   it('stacks headline, subtext, buttons, search and trending searches in that order', () => {
@@ -58,7 +61,7 @@ describe('landing page hero', () => {
     const headline = screen.getByRole('heading', { level: 1 });
     const subtext = screen.getByText(/Search the official found items catalog/);
     const report = screen.getByRole('button', { name: 'Report Lost Item' });
-    const browse = screen.getByRole('button', { name: 'Browse Found Catalog' });
+    const browse = screen.getByRole('button', { name: 'Browse Item Catalog' });
     const search = screen.getByRole('textbox', { name: 'Search for lost items' });
     const trending = screen.getByText('Try searching for:');
     expect([before(headline, subtext), before(subtext, report), before(report, browse), before(browse, search), before(search, trending)]).toEqual([true, true, true, true, true]);
@@ -134,8 +137,8 @@ describe('landing page hero', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/reports/new?type=missing');
     unmount();
     renderHero();
-    await user.click(screen.getByRole('button', { name: 'Browse Found Catalog' }));
-    expect(screen.getByTestId('where')).toHaveTextContent('/browse-found-items');
+    await user.click(screen.getByRole('button', { name: 'Browse Item Catalog' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/catalog');
   });
 });
 
@@ -166,5 +169,73 @@ describe('landing page logo', () => {
     const logo = screen.getAllByRole('link', { name: /campusretrieval/i })[0];
     for (let i = 0; i < 5; i += 1) await userEvent.click(logo);
     expect(await screen.findByText('admin sign in page')).toBeInTheDocument();
+  });
+});
+
+describe('public navigation', () => {
+  function renderLanding(route = '/') {
+    return render(
+      <MemoryRouter initialEntries={[route]}>
+        <Routes>
+          <Route element={<PublicLayout />}>
+            <Route
+              path="/"
+              element={
+                <>
+                  <div id="how-it-works">How the process works</div>
+                  <div id="faq">Frequently Asked Questions</div>
+                </>
+              }
+            />
+            <Route path="/how-it-works" element={<p>How It Works page</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it('highlights How It Works after clicking it, and Home after clicking Home', async () => {
+    const user = userEvent.setup();
+    renderLanding();
+    const nav = within(screen.getByRole('navigation', { name: 'Main' }));
+    const home = nav.getByRole('link', { name: 'Home' });
+    const how = nav.getByRole('link', { name: 'How It Works' });
+
+    expect(home).toHaveAttribute('aria-current', 'page');
+    expect(home).toHaveClass('bg-blue-100');
+    expect(how).not.toHaveAttribute('aria-current');
+
+    await user.click(how);
+    expect(how).toHaveAttribute('aria-current', 'page');
+    expect(how).toHaveClass('bg-blue-100');
+    expect(home).not.toHaveAttribute('aria-current');
+    expect(home).not.toHaveClass('bg-blue-100');
+
+    await user.click(home);
+    expect(home).toHaveAttribute('aria-current', 'page');
+    expect(how).not.toHaveAttribute('aria-current');
+  });
+
+  it('highlights How It Works on its standalone page', () => {
+    renderLanding('/how-it-works');
+    const nav = within(screen.getByRole('navigation', { name: 'Main' }));
+    const how = nav.getByRole('link', { name: 'How It Works' });
+    expect(how).toHaveAttribute('aria-current', 'page');
+    expect(how).toHaveClass('bg-blue-100');
+    expect(nav.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('shows an FAQ link that scrolls to the FAQ section and highlights it', async () => {
+    const user = userEvent.setup();
+    renderLanding();
+    const nav = within(screen.getByRole('navigation', { name: 'Main' }));
+    const faq = nav.getByRole('link', { name: 'FAQ' });
+    expect(faq).toHaveAttribute('href', '/#faq');
+
+    await user.click(faq);
+    expect(faq).toHaveAttribute('aria-current', 'page');
+    expect(faq).toHaveClass('bg-blue-100');
+    expect(nav.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
+    expect(nav.getByRole('link', { name: 'How It Works' })).not.toHaveAttribute('aria-current');
   });
 });

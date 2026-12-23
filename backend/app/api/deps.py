@@ -8,7 +8,7 @@ from fastapi import Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.auth import resolve_current_user
-from app.core.clerk_auth import get_clerk_user_id
+from app.core.clerk_auth import get_clerk_user_id, get_optional_clerk_user_id
 from app.core.database import get_db
 from app.models.enums import Role
 from app.models.user import User
@@ -20,6 +20,16 @@ def get_current_user(
     clerk_user_id: str = Depends(get_clerk_user_id),
     db: Session = Depends(get_db),
 ) -> User:
+    return resolve_current_user(db, clerk_user_id)
+
+
+def get_optional_current_user(
+    clerk_user_id: str | None = Depends(get_optional_clerk_user_id),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Anonymous visitors (no token) get None. A supplied token is verified and provisioned the same way."""
+    if clerk_user_id is None:
+        return None
     return resolve_current_user(db, clerk_user_id)
 
 
