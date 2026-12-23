@@ -4,7 +4,11 @@ export function safeReturnPath(value) {
   if (typeof value !== 'string' || !value.startsWith('/')) return null;
   try {
     const resolved = new URL(value, window.location.origin);
-    return resolved.origin === window.location.origin ? resolved.pathname + resolved.search + resolved.hash : null;
+    if (resolved.origin !== window.location.origin) return null;
+    // "/.//evil.example" is same-origin here but normalizes to "//evil.example", which browsers read as another site
+    // (the router throws on it, so a crafted sign-in link would crash the app).
+    if (resolved.pathname.startsWith('//')) return null;
+    return resolved.pathname + resolved.search + resolved.hash;
   } catch {
     return null;
   }

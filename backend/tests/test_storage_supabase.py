@@ -360,3 +360,31 @@ def test_the_maintenance_command_quiets_http_request_logs(supabase, caplog, monk
     request_lines = [r.getMessage() for r in caplog.records if r.name == "httpx"]
     assert request_lines == []  # no per-request lines at all, so no signed URLs
     assert httpx_logger.getEffectiveLevel() >= logging.WARNING
+
+
+# ---- one unsignable photo must not take the report pages down ------------------------------------------------
+
+def test_a_missing_report_photo_does_not_break_the_queue_or_the_review(client, h, supabase, emails):
+    broken = submit_report(client, h["alice"], photo=("a.png", png_bytes(), "image/png")).json()
+    healthy = submit_report(client, h["bob"], photo=("b.png", png_bytes(), "image/png")).json()
+    supabase.objects.pop(broken["photos"][0]["s3_object_key"])
+    storage.signed_urls.clear()
+
+    queue = client.get(f"{API}/reports", headers=h["admin"])
+    assert queue.status_code == 200
+    urls = {r["id"]: r["photos"][0]["presigned_url"] for r in queue.json()["items"]}
+    assert urls[broken["id"]] is None and urls[healthy["id"]]
+    assert client.get(f"{API}/users/me/reports", headers=h["alice"]).status_code == 200
+
+    emails.clear()
+    review = client.patch(f"{API}/reports/{broken['id']}/review", json={"decision": "rejected"}, headers=h["admin"])
+    assert review.status_code == 200 and review.json()["report_status"] == "rejected"
+    assert len(emails) == 1  # the student is told; before, the 503 after the commit dropped this e-mail
+
+
+def test_report_queue_loads_when_photo_signing_is_down(client, h, supabase):
+    submit_report(client, h["alice"], photo=("a.png", png_bytes(), "image/png"))
+    storage.signed_urls.clear()
+    supabase.fail_next.append(("POST", 500))
+    r = client.get(f"{API}/reports", headers=h["admin"])
+    assert r.status_code == 200 and r.json()["items"][0]["photos"][0]["presigned_url"] is None

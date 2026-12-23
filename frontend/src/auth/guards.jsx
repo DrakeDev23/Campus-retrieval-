@@ -6,6 +6,7 @@ import { SESSION_STATUS, useCurrentUser } from './CurrentUserProvider';
 import PageLoader from '../components/feedback/PageLoader';
 import ErrorState from '../components/feedback/ErrorState';
 import ForbiddenPage from '../features/errors/ForbiddenPage';
+import { safeReturnPath } from '../features/auth/returnPath';
 
 export function homePathForRole(role) {
   return role === ROLE.ADMINISTRATOR ? ROUTES.adminHome : ROUTES.studentHome;
@@ -86,6 +87,6 @@ export function RequireRole({ roles }) {
 export function RoleHomeRedirect() {
   const { role } = useCurrentUser();
   const location = useLocation();
-  const from = location.state?.from;
+  const from = safeReturnPath(location.state?.from);
   return <Navigate to={from || homePathForRole(role)} replace />;
 }

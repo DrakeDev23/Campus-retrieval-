@@ -807,7 +807,7 @@ This document establishes the security requirements for the system. Section 20 s
 
 All student-facing item text goes through `backend/app/services/privacy.py`:
 
-- Sensitive items (`items.is_sensitive`, ID/wallet/document categories): no photos for students; 9 to 10 digit numbers in title, description and location become `[hidden]`.
+- Sensitive items (`items.is_sensitive`, ID/wallet/document categories): no photos for students; numbers of 6 or more digits in title, description and location become `[hidden]`.
 - All items: e-mail addresses and phone-number-like digit groups are masked for students.
 - The same functions serve catalog rows, item detail, the item inside claim responses, QR pickup cards and e-mail bodies, so there is one rule to maintain.
 - Search cannot be used to probe masked text: `keyword`, `location` and `sort=title` ignore the free text of sensitive items for students, and the excluded rows are also left out of `total` and pagination.

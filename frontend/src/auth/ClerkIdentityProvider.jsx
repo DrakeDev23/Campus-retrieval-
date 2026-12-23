@@ -7,7 +7,7 @@ import { IDENTITY_MODE, IdentityContext } from './identityContext';
 import { ROUTES } from '../routes/paths';
 
 function ClerkBridge({ children }) {
-  const { isLoaded, isSignedIn, getToken, signOut } = useAuth();
+  const { isLoaded, isSignedIn, userId, getToken, signOut } = useAuth();
   const { user } = useUser();
 
   apiClient.setTokenGetter(() => getToken());
@@ -20,6 +20,7 @@ function ClerkBridge({ children }) {
       mode: IDENTITY_MODE.CLERK,
       isLoaded,
       isSignedIn: Boolean(isSignedIn),
+      userId: userId ?? null,
       signOut: (options) => signOut({ redirectUrl: ROUTES.signIn, ...options }),
       profilePhoto: {
         url: photoUrl,
@@ -39,7 +40,7 @@ function ClerkBridge({ children }) {
           user.updatePassword({ currentPassword, newPassword, signOutOfOtherSessions }),
       },
     }),
-    [isLoaded, isSignedIn, signOut, user, photoUrl],
+    [isLoaded, isSignedIn, userId, signOut, user, photoUrl],
   );
 
   return <IdentityContext.Provider value={value}>{children}</IdentityContext.Provider>;

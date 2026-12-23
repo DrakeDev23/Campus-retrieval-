@@ -10,7 +10,7 @@ class PhotoResponse(ORMModel):
     item_id: uuid.UUID | None
     report_id: uuid.UUID | None
     s3_object_key: str | None
-    presigned_url: str
+    presigned_url: str | None  # None only inside a report whose photo could not be signed; the UI shows "Photo unavailable"
     original_filename: str | None
     mime_type: str
     file_size_bytes: int

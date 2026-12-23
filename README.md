@@ -84,7 +84,7 @@ The MVP workflows are implemented: reporting, catalog search, claims, private me
 
 Behaviour worth knowing:
 
-- Photos of ID, wallet and document items (`items.is_sensitive`) are never returned to students, and 9 to 10 digit numbers in their text are masked everywhere students see item text: catalog, claims, QR cards, e-mails and search filters. E-mail addresses and phone numbers are masked in all student-facing item text. Administrators see everything.
+- Photos of ID, wallet and document items (`items.is_sensitive`) are never returned to students, and numbers of 6 or more digits in their text (student IDs have 6 to 10) are masked everywhere students see item text: catalog, claims, QR cards, e-mails and search filters. E-mail addresses and phone numbers are masked in all student-facing item text. Administrators see everything.
 - Uploaded photos are decoded and re-encoded (metadata such as GPS position is removed). Administrative decisions are written to the `app.audit` log.
 - Requests are rate limited per account and per kind of action, with a high ceiling per address. Counters are in process memory; set `RATE_LIMIT_BACKEND=database` before running more than one worker or replica.
 - Approving a claim rejects competing pending claims. An administrator can release a claimed item that was not collected (`PATCH /items/{id}/status` with `active`).

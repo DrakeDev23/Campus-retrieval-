@@ -1,9 +1,11 @@
 """Privacy shield regressions (audit findings F-1 and F-2, PM spec DEV-103 and DEV-104).
 
-A sensitive item (IDs, wallets, documents) has 9 to 10 digit numbers masked for students in every
+A sensitive item (IDs, wallets, documents) has numbers of 6 or more digits masked for students in every
 response that shows its text: catalog, claims, QR cards and e-mails. Administrators see the
 stored text. Free text of sensitive items must not be searchable by students.
 """
+
+import time
 
 import pytest
 
@@ -157,6 +159,25 @@ def test_contact_details_are_masked_for_students_on_every_item(client, h):
 )
 def test_mask_contact_details(text, expected):
     assert privacy.mask_contact_details(text) == expected
+
+
+@pytest.mark.parametrize("text", ["ID 123456", "Student ID 20240001", "ID2024001234", "ID_2024001234", "No. 2024001234"])
+def test_every_student_id_length_is_masked_on_sensitive_items(text):
+    masked = privacy.public_text(text, sensitive=True)
+    assert "[hidden]" in masked and not any(c.isdigit() for c in masked)
+    assert privacy.public_text("found 2026-01-10, room 304", sensitive=True) == "found 2026-01-10, room 304"
+
+
+def test_eight_digit_student_id_is_hidden_from_anonymous_visitors(client, h):
+    item = create_item(client, h["admin"], title="ID card 20240001", category="ids_wallets")
+    assert "20240001" not in client.get(f"{API}/items/{item['id']}").text
+    assert "20240001" not in client.get(f"{API}/items").text
+
+
+def test_masking_a_long_run_without_an_at_sign_is_not_quadratic():
+    started = time.perf_counter()
+    privacy.mask_contact_details("a" * 100_000)  # took about 20 s when every character started a new scan
+    assert time.perf_counter() - started < 2
 
 
 # ---- DEV-103: date range --------------------------------------------------------------------
