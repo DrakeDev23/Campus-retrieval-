@@ -4,7 +4,7 @@ import { CircleAlert, Eye, EyeOff } from './icons';
 
 const INPUT_BASE =
   'block w-full rounded-lg border bg-white py-2.5 text-sm text-slate-900 placeholder:text-slate-400 ' +
-  'transition focus:outline-none focus:ring-2 focus:ring-offset-0';
+  'transition focus:outline-none focus:ring-2 focus:ring-offset-0 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500';
 
 function inputClasses(hasError, hasIcon, hasTrailing) {
   return [

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CurrentUserProvider } from '../../auth/CurrentUserProvider';
 import { IDENTITY_MODE, IdentityContext } from '../../auth/identityContext';
 import { ROUTES } from '../../routes/paths';
@@ -68,6 +68,7 @@ async function signIn(email = 'person@campus.edu') {
 
 describe('AdminLoginPage', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     h.me = null;
     h.meError = null;
     h.signOutCalls = [];
@@ -161,5 +162,84 @@ describe('AdminLoginPage', () => {
     h.meError = Object.assign(new Error('A valid student ID is required.'), { status: 403 });
     render(<Harness signedInAtStart />);
     expect(await screen.findByText(NO_ADMIN_ACCESS)).toBeInTheDocument();
+  });
+});
+
+describe('AdminLoginPage lock after repeated failures', () => {
+  const reject = (code = 'form_password_incorrect') =>
+    vi.fn(async () => {
+      throw Object.assign(new Error('x'), { clerkError: true, errors: [{ code, message: 'x' }] });
+    });
+  const email = () => screen.getByLabelText(/email address/i);
+  const password = () => screen.getByLabelText(/^password$/i);
+  const button = () => screen.getByRole('button', { name: /^sign in$/i });
+  const attempt = async () => {
+    fireEvent.change(email(), { target: { value: 'desk@campus.edu' } });
+    fireEvent.change(password(), { target: { value: 'wrong horse' } });
+    await act(async () => fireEvent.click(button()));
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.useFakeTimers();
+    h.me = null;
+    h.meError = null;
+    h.signInCreate = reject();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('disables the inputs and button for 5 minutes after 5 failures, also after a reload', async () => {
+    const { unmount } = render(<Harness />);
+    for (let i = 0; i < 4; i += 1) await attempt();
+    expect(button()).toBeEnabled();
+    await attempt();
+    for (const el of [email(), password(), button()]) expect(el).toBeDisabled();
+    expect(screen.getByText('Try again in 5:00')).toBeInTheDocument();
+    fireEvent.submit(button().closest('form'));
+    expect(h.signInCreate).toHaveBeenCalledTimes(5);
+
+    unmount();
+    render(<Harness />);
+    expect(button()).toBeDisabled();
+    await act(async () => vi.advanceTimersByTime(299_000));
+    expect(button()).toBeDisabled();
+    expect(screen.getByText('Try again in 0:01')).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTime(1_000));
+    for (const el of [email(), password(), button()]) expect(el).toBeEnabled();
+    await attempt(); // starts a fresh count
+    expect(button()).toBeEnabled();
+  });
+
+  it('locks at once when Clerk says the account is locked', async () => {
+    h.signInCreate = reject('user_locked');
+    render(<Harness />);
+    await attempt();
+    expect(button()).toBeDisabled();
+  });
+
+  it('does not count connection problems', async () => {
+    h.signInCreate = vi.fn(async () => {
+      throw new Error('network');
+    });
+    render(<Harness />);
+    for (let i = 0; i < 6; i += 1) await attempt();
+    expect(button()).toBeEnabled();
+  });
+
+  it('is reset by an administrator sign-in, but not by a student one', async () => {
+    const stored = () => window.localStorage.getItem('admin-sign-in-lock');
+    render(<Harness />);
+    await attempt();
+    h.signInCreate = vi.fn(async () => ({ status: 'complete', createdSessionId: 's' }));
+    h.me = { id: '2', role: 'student', is_active: true };
+    await attempt();
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText(NO_ADMIN_ACCESS)).toBeInTheDocument();
+    expect(stored()).not.toBeNull();
+    h.me = { id: '1', role: 'administrator', is_active: true };
+    await attempt();
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText('admin home')).toBeInTheDocument();
+    expect(stored()).toBeNull();
   });
 });
