@@ -45,7 +45,7 @@ describe('ForgotPasswordFlow', () => {
     await user.type(screen.getByLabelText(/confirm new password/i), LONG);
     await user.click(screen.getByRole('button', { name: /change password and sign in/i }));
     await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(h.signIn.resetPassword).toHaveBeenCalledWith({ password: LONG, signOutOfOtherSessions: true });
+    expect(h.signIn.resetPassword).toHaveBeenCalledWith({ password: LONG });
     expect(h.setActive).toHaveBeenCalledWith({ session: 'sess_reset' });
   });
 

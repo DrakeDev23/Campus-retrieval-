@@ -102,7 +102,7 @@ export default function ForgotPasswordFlow({ onBack, onDone, initialEmail = '' }
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
     run(async () => {
-      const attempt = await signIn.resetPassword({ password, signOutOfOtherSessions: true });
+      const attempt = await signIn.resetPassword({ password });
       if (attempt.status === 'complete') {
         await setActive({ session: attempt.createdSessionId });
         onDone?.();
