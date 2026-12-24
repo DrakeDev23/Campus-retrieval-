@@ -9,8 +9,9 @@ Who is counted
   tokens cannot lock out classmates behind the same address.
 - `enforce_provision_limit`: first sign-ins that call the Clerk API, by the verified Clerk ID.
 
-Addresses come from `client_address`, which never returns one the visitor can choose: when the address cannot be
-verified, all such visitors are counted together.
+Addresses come from `client_address`. While TRUSTED_CLIENT_IP_HEADER is unset, an address the visitor can write is not
+trusted: on Render all visitors are counted together. When it is set, the configured header is trusted as it arrives;
+checking that the request really came through Cloudflare (origin verification) is not implemented yet.
 
 Where counts live (RATE_LIMIT_BACKEND)
 - "memory" (default): exact sliding window in this process. Correct for one worker.
