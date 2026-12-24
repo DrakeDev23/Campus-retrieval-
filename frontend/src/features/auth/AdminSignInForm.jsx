@@ -3,7 +3,7 @@ import { isClerkAPIResponseError } from '@clerk/clerk-react/errors';
 import { AlertBox } from './AuthLayout';
 import ForgotPasswordFlow from './ForgotPasswordFlow';
 import SignInCodeStep from './SignInCodeStep';
-import { readClerkErrors } from './clerkErrors';
+import { friendlyClerkMessage, readClerkErrors } from './clerkErrors';
 import { FormField, PasswordField, PrimaryButton } from './ui/FormField';
 import { ArrowRight, Lock, Mail } from './ui/icons';
 import { useClerkPasswordSignIn } from './useClerkPasswordSignIn';
@@ -13,6 +13,17 @@ import { validateEmail, validatePassword } from './validation';
 // One message for every Clerk rejection (unknown email, wrong password, passwordless account,
 // ...), so this page cannot be used to find out which addresses have accounts.
 const REJECTED = 'The email or password is incorrect.';
+
+// Answers that say nothing about the email or password, whoever is asking. They get their own message and do not
+// count towards the lock. Everything else stays REJECTED.
+const NOT_ABOUT_CREDENTIALS = ['too_many_requests', 'session_exists', 'form_param_unknown'];
+const UNAVAILABLE = 'Sign-in is not available right now. Try again in a moment.';
+
+function otherProblem(err) {
+  if (err.status >= 500) return UNAVAILABLE;
+  const known = err.errors?.find((e) => NOT_ABOUT_CREDENTIALS.includes(e.code));
+  return known ? friendlyClerkMessage(known.code, UNAVAILABLE) : '';
+}
 
 const validators = {
   email: (v) => validateEmail(v.email),
@@ -63,13 +74,14 @@ export default function AdminSignInForm({ onSubmitting, onSubmitted, denied = ''
       }
       setNotice(result.notice);
     } catch (err) {
-      if (isClerkAPIResponseError(err)) {
-        // Only answers from Clerk count: a lost connection is not a wrong password.
+      const problem = isClerkAPIResponseError(err) ? otherProblem(err) : readClerkErrors(err).form;
+      if (problem) {
+        setFormError(problem);
+      } else {
+        // Only rejected credentials count: a lost connection is not a wrong password.
         recordFailure(Boolean(err.errors?.some((e) => e.code === 'user_locked')));
         setValues((prev) => ({ ...prev, password: '' }));
         setFormError(REJECTED);
-      } else {
-        setFormError(readClerkErrors(err).form);
       }
     }
     setLoading(false);

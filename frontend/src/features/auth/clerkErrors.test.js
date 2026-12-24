@@ -26,6 +26,13 @@ describe('readClerkErrors', () => {
     expect(form).toMatch(/forgot password/i);
   });
 
+  it('does not show Clerk parameter names when the app sent a wrong request', () => {
+    const message = 'sign_out_of_other_sessions is not a valid parameter for this request.';
+    const { fields, form } = readClerkErrors(clerkError({ code: 'form_param_unknown', message, longMessage: message, meta: { paramName: 'sign_out_of_other_sessions' } }));
+    expect(fields).toEqual({});
+    expect(form).toMatch(/something went wrong on our side/i);
+  });
+
   it('keeps Clerk\'s own wording for codes it does not know, and a safe message for non-Clerk errors', () => {
     expect(readClerkErrors(clerkError({ code: 'something_else', longMessage: 'Long wording.', message: 'Short.' })).form).toBe('Long wording.');
     expect(readClerkErrors(new Error('network down')).form).toMatch(/something went wrong/i);

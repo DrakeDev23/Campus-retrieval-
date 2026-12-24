@@ -25,6 +25,9 @@ const FRIENDLY = {
   too_many_requests: 'Too many attempts. Wait a minute and try again.',
   form_password_incorrect: 'Your current password is not correct.',
   form_password_validation_failed: 'Your current password is not correct.',
+  session_exists: 'You are already signed in. Reload the page to continue.',
+  // A request this app built wrongly: nothing the user typed, so Clerk's parameter names are not shown.
+  form_param_unknown: 'Something went wrong on our side. Try again later.',
   session_reverification_required: 'For your security, sign out and sign in again, then change your password.',
 };
 

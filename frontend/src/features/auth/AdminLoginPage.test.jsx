@@ -19,7 +19,11 @@ vi.mock('@clerk/clerk-react/errors', () => ({ isClerkAPIResponseError: (e) => Bo
 vi.mock('@clerk/clerk-react', () => ({
   useSignIn: () => ({
     isLoaded: true,
-    signIn: { create: (args) => h.signInCreate(args) },
+    signIn: {
+      create: (args) => h.signInCreate(args),
+      attemptFirstFactor: async () => ({ status: 'needs_new_password' }),
+      resetPassword: async () => ({ status: 'complete', createdSessionId: 'sess_reset' }),
+    },
     setActive: async () => h.setSignedIn(true),
   }),
 }));
@@ -112,6 +116,34 @@ describe('AdminLoginPage', () => {
     await signIn();
     expect(await screen.findByText(NO_ADMIN_ACCESS)).toBeInTheDocument();
     await waitFor(() => expect(h.signOutCalls).toHaveLength(1));
+  });
+
+  it('says the check failed, not that access is denied, when the backend cannot be reached after sign-in', async () => {
+    h.meError = Object.assign(new Error('Could not reach the server.'), { status: 0 }); // e.g. blocked by CORS
+    render(<Harness />);
+    await signIn();
+    expect(await screen.findByText(/could not verify your account/i)).toBeInTheDocument();
+    expect(screen.queryByText(NO_ADMIN_ACCESS)).toBeNull();
+    await waitFor(() => expect(h.signOutCalls).toEqual([{ redirectUrl: ROUTES.adminLogin }]));
+    expect(await screen.findByLabelText(/^password$/i)).toBeEnabled();
+  });
+
+  it.each([
+    ['administrator', 'admin home'],
+    ['student', NO_ADMIN_ACCESS],
+  ])('checks the backend role after a password reset too (%s)', async (role, expected) => {
+    h.me = { id: '1', role, is_active: true };
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: /forgot password/i }));
+    await userEvent.type(screen.getByLabelText(/email address/i), 'person@campus.edu');
+    await userEvent.click(screen.getByRole('button', { name: /send code/i }));
+    await userEvent.type(await screen.findByLabelText(/verification code/i), '123456');
+    await userEvent.click(screen.getByRole('button', { name: /^continue$/i }));
+    await userEvent.type(await screen.findByLabelText(/^new password$/i), 'correct horse battery staple');
+    await userEvent.type(screen.getByLabelText(/confirm new password/i), 'correct horse battery staple');
+    await userEvent.click(screen.getByRole('button', { name: /change password and sign in/i }));
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(h.signOutCalls).toHaveLength(role === 'student' ? 1 : 0);
   });
 
   it('gives the same message for any Clerk rejection, so it cannot reveal which emails exist', async () => {
@@ -223,6 +255,22 @@ describe('AdminLoginPage lock after repeated failures', () => {
     });
     render(<Harness />);
     for (let i = 0; i < 6; i += 1) await attempt();
+    expect(button()).toBeEnabled();
+  });
+
+  it.each([
+    ['a rate limit', { status: 429, errors: [{ code: 'too_many_requests', message: 'x' }] }, /too many attempts/i],
+    ['an existing session', { status: 400, errors: [{ code: 'session_exists', message: 'x' }] }, /already signed in/i],
+    ['a request Clerk does not accept', { status: 422, errors: [{ code: 'form_param_unknown', message: 'x' }] }, /something went wrong on our side/i],
+    ['a Clerk outage', { status: 503, errors: [] }, /not available right now/i],
+  ])('does not call %s a wrong password or count it', async (_name, details, expected) => {
+    h.signInCreate = vi.fn(async () => {
+      throw Object.assign(new Error('x'), { clerkError: true, ...details });
+    });
+    render(<Harness />);
+    for (let i = 0; i < 6; i += 1) await attempt();
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText('The email or password is incorrect.')).toBeNull();
     expect(button()).toBeEnabled();
   });
 
