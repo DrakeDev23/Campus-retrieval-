@@ -3,7 +3,9 @@ import React from 'react';
 const SIZES = {
   // Compact mobile/in-app headers (h-14/h-16 bars) where a bigger mark would overflow.
   sm: { box: 'w-9 h-9', boxRadius: 'rounded-xl', icon: 'w-5 h-5', text: 'text-lg' },
-  // Public landing navbar and the auth card, both with room to spare.
+  // Public site header: `sm` on phones, `lg` from `md` up.
+  responsive: { box: 'w-9 h-9 md:h-14 md:w-14', boxRadius: 'rounded-xl md:rounded-2xl', icon: 'w-5 h-5 md:w-7 md:h-7', text: 'text-lg md:text-[28px]' },
+  // The auth card, with room to spare.
   lg: { box: 'h-14 w-14', boxRadius: 'rounded-2xl', icon: 'w-7 h-7', text: 'text-[28px]' },
 };
 

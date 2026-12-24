@@ -127,6 +127,23 @@ export const Camera = createIcon(
   </>,
 );
 
+export const Home = createIcon(
+  <>
+    <path d="M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    <path d="M9 21v-7h6v7" />
+  </>,
+);
+
+export const ListChecks = createIcon(
+  <>
+    <path d="m3 6 1.5 1.5L7 5" />
+    <path d="m3 17 1.5 1.5L7 16" />
+    <path d="M11 6h10" />
+    <path d="M11 12h10" />
+    <path d="M11 18h10" />
+  </>,
+);
+
 export const HelpCircle = createIcon(
   <>
     <circle cx="12" cy="12" r="10" />

@@ -6,14 +6,14 @@ import { NAVIGATION } from '../../routes/navigation';
 import { ACCENT } from './accent';
 import { Menu } from './icons';
 
-const itemClass = (active, accent) =>
+export const itemClass = (active, accent) =>
   [
     'relative flex h-16 w-full flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors duration-200 motion-reduce:transition-none',
     'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500',
     active ? accent.active : 'text-slate-600 active:text-slate-900',
   ].join(' ');
 
-function Entry({ icon: Icon, label, active, accent }) {
+export function Entry({ icon: Icon, label, active, accent }) {
   return (
     <>
       <span className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none ${active ? accent.tint : ''}`}>

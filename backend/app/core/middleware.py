@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 
+from app.core.client_address import client_address
 from app.core.config import settings
 from app.core.errors import error_body
 
@@ -98,7 +99,7 @@ def register_middleware(app: FastAPI) -> None:
 
         logger.info(
             "request id=%s client=%s method=%s path=%s status=%s ms=%.1f",
-            request_id, request.client.host if request.client else "-", request.method, request.url.path, response.status_code,
+            request_id, client_address(request), request.method, request.url.path, response.status_code,
             (time.perf_counter() - started) * 1000,
         )
         return response

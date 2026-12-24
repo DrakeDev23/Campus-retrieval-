@@ -17,7 +17,7 @@ const HALO = '[text-shadow:0_0_2px_#fff,0_0_10px_rgba(255,255,255,0.95),0_0_22px
 const LEFT_READABILITY = (
   <div
     aria-hidden="true"
-    className="absolute inset-0 pointer-events-none bg-white/40 lg:bg-transparent lg:bg-[linear-gradient(90deg,rgba(255,255,255,0.7)_0%,rgba(255,255,255,0.55)_32%,rgba(255,255,255,0)_50%)]"
+    className="absolute inset-0 pointer-events-none bg-white/70 md:bg-white/40 lg:bg-transparent lg:bg-[linear-gradient(90deg,rgba(255,255,255,0.7)_0%,rgba(255,255,255,0.55)_32%,rgba(255,255,255,0)_50%)]"
   />
 );
 
@@ -45,22 +45,22 @@ export default function Hero() {
 
   return (
     <BrandedBackground
-      className="min-h-screen flex flex-col justify-center isolate pt-28 pb-32 lg:pb-40"
+      className="md:min-h-screen flex flex-col justify-center isolate pt-10 pb-14 md:pt-28 md:pb-32 lg:pb-40"
       wash={false}
       overlay={LEFT_READABILITY}
     >
-      <div className="max-w-[1100px] mx-auto w-full px-5 sm:px-8 text-left">
+      <div className="max-w-[1100px] mx-auto w-full px-4 sm:px-8 text-left">
         {/* From lg up the block moves left of the header logo by up to 56px, never closer than 24px to the screen edge. */}
         <div className="lg:ml-[calc(-1*clamp(0px,calc((100vw_-_1100px)/2_+_0.5rem),3.5rem))]">
           <h1
-            className="max-w-[760px] text-[clamp(2.25rem,4vw,3.5rem)] font-extrabold tracking-tight leading-[1.08] text-[#0f2a5c]"
+            className="max-w-[760px] text-[clamp(2rem,9vw,2.5rem)] md:text-[clamp(2.25rem,4vw,3.5rem)] font-extrabold tracking-tight leading-[1.08] text-[#0f2a5c]"
           >
             <span className="block [text-wrap:balance]">Lost something on campus?</span>
             <span className="block mt-1 sm:mt-2 text-blue-600 [text-wrap:balance]">We&apos;ll help you find it.</span>
           </h1>
 
           <div className="max-w-[640px]">
-            <p className={`mt-5 max-w-[520px] text-[1.0625rem] sm:text-lg leading-[1.6] sm:leading-[1.6] text-slate-700 ${HALO}`}>
+            <p className={`mt-3 md:mt-5 max-w-[520px] text-base sm:text-lg leading-[1.6] sm:leading-[1.6] text-slate-700 ${HALO}`}>
               Search the official found items catalog, report lost belongings, and track your claims with Campus Security.
             </p>
 
@@ -85,7 +85,7 @@ export default function Hero() {
               <button
                 type="button"
                 onClick={() => navigate(ROUTES.catalog)}
-                className={`w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-transparent text-blue-700 font-bold text-base border-2 border-blue-600 transition-colors flex items-center justify-center ${focusRing}`}
+                className={`w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-white md:bg-transparent text-blue-700 font-bold text-base border-2 border-blue-600 transition-colors flex items-center justify-center ${focusRing}`}
               >
                 Browse Item Catalog
               </button>
@@ -110,6 +110,7 @@ export default function Hero() {
                 value={searchQuery}
                 onChange={handleSearchChange}
                 placeholder="Wallet, keys, ID..."
+                enterKeyHint="search"
                 aria-invalid={showEmptyHint}
                 aria-describedby={showEmptyHint ? 'hero-search-hint' : undefined}
                 className={`w-full h-14 pl-12 pr-28 sm:pr-32 bg-white border-2 rounded-xl text-base text-slate-900 placeholder-slate-500 shadow-lg shadow-blue-600/10 transition focus:outline-none focus:ring-4 ${
@@ -120,7 +121,7 @@ export default function Hero() {
               />
               <button
                 type="submit"
-                className="absolute right-[7px] h-[42px] px-5 sm:px-6 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-lg text-base font-bold shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                className="absolute right-[6px] h-11 md:right-[7px] md:h-[42px] px-5 sm:px-6 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-lg text-base font-bold shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 Search
               </button>
@@ -143,14 +144,14 @@ export default function Hero() {
               </p>
             )}
 
-            <div className="mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-2.5">
-              <span className={`text-sm font-semibold text-slate-800 ${HALO}`}>Try searching for:</span>
+            <div className="mt-5 flex flex-wrap items-center gap-2 md:gap-2.5">
+              <span className={`w-full sm:w-auto text-sm font-semibold text-slate-800 ${HALO}`}>Try searching for:</span>
               {TRENDING.map((term) => (
                 <button
                   key={term}
                   type="button"
                   onClick={() => searchFor(term)}
-                  className={`px-3 py-1.5 min-h-[32px] rounded-full bg-white border border-blue-200 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-blue-50 hover:border-blue-400 hover:text-blue-800 active:bg-blue-100 ${focusRing}`}
+                  className={`px-3.5 md:px-3 py-1.5 min-h-[44px] md:min-h-[32px] rounded-full bg-white border border-blue-200 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-blue-50 hover:border-blue-400 hover:text-blue-800 active:bg-blue-100 ${focusRing}`}
                 >
                   {term}
                 </button>

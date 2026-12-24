@@ -72,6 +72,15 @@ def test_exif_gps_metadata_is_removed(client, h, supabase):
     assert not Image.open(io.BytesIO(stored)).getexif()
 
 
+def test_jpeg_comment_is_removed(client, h, supabase):
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), (10, 20, 30)).save(buffer, format="JPEG", comment=b"Taken by SecretName at home")
+    response = submit_report(client, h["alice"], photo=("a.jpg", buffer.getvalue(), "image/jpeg"))
+    assert response.status_code == 201
+    stored = supabase.objects[response.json()["photos"][0]["s3_object_key"]].data
+    assert b"SecretName" in buffer.getvalue() and b"SecretName" not in stored
+
+
 def test_oversized_dimensions_are_refused(client, h, monkeypatch):
     monkeypatch.setattr(settings, "MAX_IMAGE_PIXELS", 10)
     response = submit_report(client, h["alice"], photo=("a.png", png_bytes(4, 4), "image/png"))

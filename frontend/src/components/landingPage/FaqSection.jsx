@@ -27,17 +27,17 @@ export default function FaqSection() {
   ];
 
   return (
-    <div id="faq" className="scroll-mt-24">
+    <div id="faq" className="scroll-mt-20 md:scroll-mt-24">
       <div className="text-center max-w-3xl mx-auto">
-        <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0f172a] tracking-tight">
+        <h2 className="text-2xl sm:text-4xl font-extrabold text-[#0f172a] tracking-tight">
           Frequently Asked Questions
         </h2>
-        <p className="mt-3 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed">
+        <p className="mt-2 sm:mt-3 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed">
           Answers to common questions about reports, claims and pickup.
         </p>
       </div>
 
-      <div className="space-y-4 max-w-3xl mx-auto mt-10">
+      <div className="space-y-3 sm:space-y-4 max-w-3xl mx-auto mt-6 sm:mt-10">
         {faqItems.map((item, index) => {
           const isOpen = openFaqIndex === index;
           return (
@@ -49,7 +49,7 @@ export default function FaqSection() {
                 type="button"
                 onClick={() => setOpenFaqIndex(isOpen ? null : index)}
                 aria-expanded={isOpen}
-                className="w-full flex items-center justify-between p-5 text-left text-base font-bold text-[#0f172a] focus-visible:ring-2 ring-blue-500 focus:outline-none transition-colors"
+                className="w-full flex items-center justify-between p-4 sm:p-5 text-left text-base font-bold text-[#0f172a] focus-visible:ring-2 ring-blue-500 focus:outline-none transition-colors"
               >
                 <span className="pr-4">{item.q}</span>
                 <svg
@@ -70,7 +70,7 @@ export default function FaqSection() {
                 }`}
               >
                 <div className="overflow-hidden">
-                  <p className="px-5 pb-5 pt-0 text-sm text-slate-600 leading-relaxed border-t border-slate-100 mt-1">
+                  <p className="px-4 sm:px-5 pb-4 sm:pb-5 pt-3 sm:pt-0 text-sm text-slate-600 leading-relaxed border-t border-slate-100 mt-1">
                     {item.a}
                   </p>
                 </div>

@@ -11,6 +11,17 @@ import sys
 from app.core.config import settings
 
 _FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+# C0 and C1 control characters (line breaks, terminal escapes) and the Unicode line separators.
+_CONTROL_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+class SingleLineFormatter(logging.Formatter):
+    """Escapes control characters in the message, so text from a request (a token's `kid`, a URL path) can neither
+    start a line that looks like a genuine record, such as an `app.audit` one, nor send escape codes to a terminal.
+    A traceback is appended after this step and keeps its line breaks."""
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        return _CONTROL_CHARS.sub(lambda c: c.group().encode("unicode_escape").decode(), super().formatMessage(record))
 
 
 def configure_logging() -> None:
@@ -18,7 +29,7 @@ def configure_logging() -> None:
     app_logger = logging.getLogger("app")
     if not any(getattr(h, "_campus_handler", False) for h in app_logger.handlers):
         handler = logging.StreamHandler(sys.stdout)
-        handler.setFormatter(logging.Formatter(_FORMAT))
+        handler.setFormatter(SingleLineFormatter(_FORMAT))
         handler._campus_handler = True
         app_logger.addHandler(handler)
     app_logger.setLevel(level)

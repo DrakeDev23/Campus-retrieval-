@@ -38,6 +38,21 @@ class ClerkProfile:
     student_id: str | None
 
 
+def _json_object(response: httpx.Response) -> dict:
+    """The body as a JSON object, or ClerkUnavailable: a proxy error page must not become an unhandled exception."""
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise ClerkUnavailable("Clerk API returned a body that is not JSON") from exc
+    if not isinstance(body, dict):
+        raise ClerkUnavailable("Clerk API returned an unexpected body")
+    return body
+
+
+def _objects(value) -> list[dict]:
+    return [entry for entry in value if isinstance(entry, dict)] if isinstance(value, list) else []
+
+
 def student_id_from_username(username: str | None) -> str | None:
     match = _PREFIXED_STUDENT_ID.match(username or "")
     return match.group(1) if match else None
@@ -54,17 +69,17 @@ def fetch_clerk_profile(clerk_user_id: str) -> ClerkProfile:
     if response.status_code != 200:
         raise ClerkUnavailable(f"Clerk API returned {response.status_code}")
 
-    data = response.json()
+    data = _json_object(response)
     primary_id = data.get("primary_email_address_id")
     email = next(
         (
             e.get("email_address")
-            for e in data.get("email_addresses") or []
+            for e in _objects(data.get("email_addresses"))
             if e.get("id") == primary_id and (e.get("verification") or {}).get("status") == "verified"
         ),
         None,
     )
-    if not email:
+    if not email or not isinstance(email, str):
         raise ClerkUserHasNoVerifiedEmail(clerk_user_id)
 
     return ClerkProfile(
@@ -136,8 +151,8 @@ def create_invitation(email: str, redirect_url: str) -> ClerkInvitation:
     except httpx.HTTPError as exc:
         raise ClerkUnavailable(f"request failed: {type(exc).__name__}") from exc
     if response.status_code == 200:
-        return ClerkInvitation(str(response.json().get("id") or "") or None, True)
-    codes = {e.get("code") for e in (response.json().get("errors") or [])} if response.status_code == 422 else set()
+        return ClerkInvitation(str(_json_object(response).get("id") or "") or None, True)
+    codes = {e.get("code") for e in _objects(_json_object(response).get("errors"))} if response.status_code == 422 else set()
     if codes & {"duplicate_record", "form_identifier_exists", "invitation_already_exists"}:
         return ClerkInvitation(None, False)
     raise ClerkUnavailable(f"Clerk API returned {response.status_code}")
