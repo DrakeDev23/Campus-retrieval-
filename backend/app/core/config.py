@@ -135,6 +135,19 @@ class Settings(BaseSettings):
 
 
 
+    # The one header that names the visitor, when every request passes the service that writes it. Only Cloudflare's
+    # is accepted: X-Forwarded-For is partly written by the visitor. Empty = not used. See app/core/client_address.py.
+    TRUSTED_CLIENT_IP_HEADER: str = ""
+    RENDER: bool = False  # set to true by Render itself, on every service
+
+    @field_validator("TRUSTED_CLIENT_IP_HEADER")
+    @classmethod
+    def _known_client_ip_header(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned not in {"", "cf-connecting-ip"}:
+            raise ValueError(f"TRUSTED_CLIENT_IP_HEADER must be CF-Connecting-IP or empty (got {value!r}).")
+        return cleaned
+
     RATE_LIMIT_ENABLED: bool = True
     # "memory" (one worker) or "database" (counters shared by all workers and replicas through PostgreSQL).
     RATE_LIMIT_BACKEND: str = "memory"

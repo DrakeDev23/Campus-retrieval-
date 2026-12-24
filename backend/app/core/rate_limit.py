@@ -9,8 +9,8 @@ Who is counted
   tokens cannot lock out classmates behind the same address.
 - `enforce_provision_limit`: first sign-ins that call the Clerk API, by the verified Clerk ID.
 
-No key is read from a request header. `request.client` is the peer address, or X-Forwarded-For only when the peer is
-a trusted proxy (uvicorn --proxy-headers --forwarded-allow-ips); nginx overwrites that header with the real address.
+Addresses come from `client_address`, which never returns one the visitor can choose: when the address cannot be
+verified, all such visitors are counted together.
 
 Where counts live (RATE_LIMIT_BACKEND)
 - "memory" (default): exact sliding window in this process. Correct for one worker.
@@ -29,6 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.client_address import address_key
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -145,22 +146,18 @@ def _enforce(key: str, limit: int) -> None:
         raise _too_many(retry)
 
 
-def _address(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
-
-
 def ip_rate_limit(request: Request) -> None:
     """Always counted in memory: it runs on every request, and a flood must not become database load."""
     if not settings.RATE_LIMIT_ENABLED:
         return
-    retry = limiter.check(f"ip:{_address(request)}", settings.RATE_LIMIT_IP_PER_MINUTE)
+    retry = limiter.check(f"ip:{address_key(request)}", settings.RATE_LIMIT_IP_PER_MINUTE)
     if retry is not None:
         raise _too_many(retry)
 
 
 def auth_failure_limit(request: Request) -> None:
     """Call when a token was rejected: 429 instead of 401 once this address has failed too often."""
-    _enforce(f"authfail:{_address(request)}", settings.RATE_LIMIT_AUTH_FAILURES_PER_MINUTE)
+    _enforce(f"authfail:{address_key(request)}", settings.RATE_LIMIT_AUTH_FAILURES_PER_MINUTE)
 
 
 def enforce_account_limit(clerk_user_id: str) -> None:
@@ -187,7 +184,7 @@ def optional_user_rate_limit(scope: str, setting_name: str):
     from app.api.deps import get_optional_current_user
 
     def dependency(request: Request, user=Depends(get_optional_current_user)) -> None:
-        key = f"{scope}:{user.id}" if user is not None else f"{scope}:ip:{_address(request)}"
+        key = f"{scope}:{user.id}" if user is not None else f"{scope}:ip:{address_key(request)}"
         _enforce(key, getattr(settings, setting_name))
 
     return dependency

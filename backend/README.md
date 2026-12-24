@@ -156,7 +156,8 @@ dependencies, runs as uid 10001, and defaults to `ENVIRONMENT=production`.
 - starts uvicorn with `--proxy-headers --forwarded-allow-ips "$FORWARDED_ALLOW_IPS"` (default
   `127.0.0.1`). Set it to the reverse proxy's address, or `*` only when the API port is reachable
   solely from the proxy, as in `docker-compose.prod.yml`; otherwise clients can spoof
-  `X-Forwarded-For` and evade rate limits;
+  `X-Forwarded-For` and evade rate limits. On Render the application ignores this address; see
+  `TRUSTED_CLIENT_IP_HEADER` in `docs/security-design.md` 20.8;
 - logs to stdout. App logs (including one access line per request with request ID, method, path,
   status and duration, never query strings) use `LOG_LEVEL`.
 
