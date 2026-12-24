@@ -1,6 +1,8 @@
 """Privacy shield, abuse protection, account lifecycle, recovery flows and operational headers."""
 
 import pytest
+from pydantic import ValidationError
+from pydantic_settings import SettingsError
 from sqlalchemy import select
 
 from app.core.config import Settings, settings
@@ -531,3 +533,68 @@ def test_deferred_features_are_not_exposed(client, h):
     assert client.post(f"{API}/claims/redeem", json={}, headers=h["admin"]).status_code in (404, 405, 422)
     assert client.patch(f"{API}/users/me", json={"phone": "5551234567"}, headers=h["alice"]).status_code == 422
     assert client.patch(f"{API}/users/me", json={"role": "administrator"}, headers=h["alice"]).status_code == 422
+
+
+# ---- BACKEND_CORS_ORIGINS: environment variable -> CORS middleware ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '["https://campusretrieval.com","https://campus-retrieval.vercel.app"]',
+        '["https://campusretrieval.com/", " https://campus-retrieval.vercel.app/ "]',
+    ],
+)
+def test_cors_origins_are_read_from_a_json_variable_and_normalized(monkeypatch, value):
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", value)
+    assert Settings(_env_file=None).BACKEND_CORS_ORIGINS == ["https://campusretrieval.com", "https://campus-retrieval.vercel.app"]
+
+
+@pytest.mark.parametrize("value", ["https://campusretrieval.com", "", '"https://campusretrieval.com"', "[https://campusretrieval.com]"])
+def test_a_malformed_cors_variable_stops_startup_instead_of_using_the_default(monkeypatch, value):
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", value)
+    with pytest.raises((SettingsError, ValidationError)):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("origins", [[], ["*"], ["*/"], [""], ["https://campusretrieval.com", "*"]])
+def test_production_refuses_empty_or_wildcard_cors_origins(origins):
+    problems = Settings(**{**SAFE_PRODUCTION, "BACKEND_CORS_ORIGINS": origins}).production_problems()
+    assert any("BACKEND_CORS_ORIGINS" in p for p in problems)
+
+
+def test_preflight_allows_only_the_configured_production_origins():
+    """The real app, started like in production, in a subprocess because the middleware is set up at import. One origin
+    is configured with a trailing slash: that used to pass the startup check and then block the browser."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    allowed = ["https://campusretrieval.com", "https://campus-retrieval.vercel.app"]
+    refused = ["https://evil.example.com", "http://campusretrieval.com", "https://campusretrieval.com.evil.example.com", "https://other-project.vercel.app"]
+    code = """
+import json, sys
+from fastapi.testclient import TestClient
+from app.main import app
+client, out = TestClient(app), {}
+for origin in json.loads(sys.argv[1]):
+    r = client.options("/api/v1/auth/me", headers={"Origin": origin, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"})
+    out[origin] = [r.status_code, dict(r.headers)]
+print(json.dumps(out))
+"""
+    backend = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    config = {**SAFE_PRODUCTION, "BACKEND_CORS_ORIGINS": [allowed[0] + "/", allowed[1]]}
+    env = {**os.environ, "PYTHONPATH": backend}
+    env.update({k: json.dumps(v) if isinstance(v, list) else str(v) for k, v in config.items() if k != "_env_file"})
+    run = subprocess.run([sys.executable, "-c", code, json.dumps(allowed + refused)], cwd="/", env=env, capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    results = json.loads(run.stdout.splitlines()[-1])
+    for origin in allowed:
+        status, headers = results[origin]
+        assert status == 200 and headers["access-control-allow-origin"] == origin
+        assert "authorization" in headers["access-control-allow-headers"].lower() and "GET" in headers["access-control-allow-methods"]
+        assert "access-control-allow-credentials" not in headers
+    for origin in refused:
+        status, headers = results[origin]
+        assert status == 400 and "access-control-allow-origin" not in headers

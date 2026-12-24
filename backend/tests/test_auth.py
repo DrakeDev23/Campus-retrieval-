@@ -18,7 +18,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core import clerk_auth
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.core.database import Base, get_db
 from app.main import app
 from app.models.user import User
@@ -28,6 +28,7 @@ from app.services import clerk_users
 ISSUER = "https://test-instance.clerk.accounts.dev"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
 ALLOWED_ORIGIN = "http://localhost:3000"
+PRODUCTION_ORIGINS = ["https://campusretrieval.com", "https://campus-retrieval.vercel.app"]
 KID = "ins_test_key"
 CLERK_USER_ID = "user_2abcTEST"
 pytestmark = pytest.mark.anyio
@@ -320,6 +321,27 @@ async def test_wrong_azp_is_401_even_with_valid_signature(env):
     token = make_token(azp="https://evil.example.com")
     assert (await get_me(env["client"], make_token())).status_code == 200
     assert_generic_401(await get_me(env["client"], token))
+
+
+@pytest.mark.parametrize(
+    "azp, allowed",
+    [
+        ("https://campusretrieval.com", True),
+        ("https://campus-retrieval.vercel.app", True),
+        ("https://evil.example.com", False),
+        ("http://campusretrieval.com", False),
+        ("https://campusretrieval.com.evil.example.com", False),
+        ("https://other-project.vercel.app", False),
+    ],
+)
+async def test_azp_must_be_one_of_the_production_origins(env, monkeypatch, azp, allowed):
+    configured = Settings(BACKEND_CORS_ORIGINS=PRODUCTION_ORIGINS, _env_file=None).BACKEND_CORS_ORIGINS
+    monkeypatch.setattr(settings, "BACKEND_CORS_ORIGINS", configured)
+    response = await get_me(env["client"], make_token(azp=azp))
+    if allowed:
+        assert response.status_code == 200
+    else:
+        assert_generic_401(response)
 
 
 async def test_missing_azp_is_401(env):

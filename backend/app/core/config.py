@@ -51,6 +51,13 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
     ]
 
+    @field_validator("BACKEND_CORS_ORIGINS")
+    @classmethod
+    def _origins_without_trailing_slash(cls, origins: list[str]) -> list[str]:
+        """Browsers send an origin without a trailing slash and the CORS middleware compares it exactly, so normalize
+        here: the middleware, the Clerk `azp` check and the startup check then all use the same list."""
+        return [origin.strip().rstrip("/") for origin in origins]
+
     DATABASE_URL: str = _DEFAULT_DATABASE_URL
 
     DB_CONNECT_TIMEOUT_SECONDS: int = 5
