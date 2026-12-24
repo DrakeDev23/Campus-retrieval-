@@ -14,7 +14,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -80,9 +80,9 @@ def _pending(email: str | None = None):
     return stmt.where(AdminInvitation.email == email) if email else stmt
 
 
-def pending_invitation(db: Session, email: str) -> AdminInvitation | None:
-    """The unexpired, unused invitation for a verified address, if any. Trimmed and lower-cased on
-    both sides, so stored padding or case can never make a valid invitation miss."""
+def _find_pending(db: Session, email: str) -> AdminInvitation | None:
+    """The unexpired, unused invitation for a verified address, if any, not locked. Trimmed and lower-cased
+    on both sides, so stored padding or case can never make a valid invitation miss."""
     wanted = email.strip().lower()
     # The table of pending invitations is tiny, so compare in Python with exactly the same
     # normalization as everywhere else (SQL trim() would only strip spaces, not tabs).
@@ -90,6 +90,28 @@ def pending_invitation(db: Session, email: str) -> AdminInvitation | None:
         if invitation.email.strip().lower() == wanted:
             return invitation
     return None
+
+
+def _lock_unused(db: Session, *conditions: ColumnElement[bool]) -> AdminInvitation | None:
+    """Lock one unused invitation and return it freshly read, or None if it was accepted or revoked meanwhile.
+    Accepting and revoking both take this lock first, so exactly one of them wins."""
+    return lock_row(
+        db,
+        select(AdminInvitation)
+        .where(AdminInvitation.accepted_at.is_(None), *conditions)
+        .with_for_update()
+        .execution_options(populate_existing=True),
+    )
+
+
+def _lock_pending(db: Session, invitation_id: uuid.UUID) -> AdminInvitation | None:
+    return _lock_unused(db, AdminInvitation.id == invitation_id, AdminInvitation.expires_at > utcnow())
+
+
+def pending_invitation(db: Session, email: str) -> AdminInvitation | None:
+    """The pending invitation for a verified address, locked until the caller commits or rolls back."""
+    found = _find_pending(db, email)
+    return _lock_pending(db, found.id) if found is not None else None
 
 
 def mark_accepted(invitation: AdminInvitation, user: User) -> None:
@@ -105,8 +127,12 @@ def promote_if_invited(db: Session, user: User) -> bool:
     created before (or without) the invitation being matched. Returns whether the role changed."""
     if user.role != Role.STUDENT or not user.is_active or user.deleted_at is not None:
         return False
-    invitation = pending_invitation(db, user.email)
+    found = _find_pending(db, user.email)  # no lock: this runs on every student request
+    if found is None:
+        return False
+    invitation = _lock_pending(db, found.id)
     if invitation is None:
+        db.refresh(user)  # revoked, or used by a parallel request of the same person who is now an administrator
         return False
     user.role = Role.ADMINISTRATOR
     mark_accepted(invitation, user)
@@ -181,16 +207,25 @@ def invite_or_promote(db: Session, actor: User | None, body: AdministratorInvite
     return InviteResult(outcome="invited", email_sent=sent.email_sent, invitation=InvitationResponse.model_validate(invitation))
 
 
-def revoke_invitation(db: Session, actor: User, invitation_id: uuid.UUID) -> None:
-    invitation = db.scalar(select(AdminInvitation).where(AdminInvitation.id == invitation_id, AdminInvitation.accepted_at.is_(None)))
+def revoke_invitation(db: Session, actor: User | None, invitation_id: uuid.UUID) -> bool | None:
+    """Delete an unused invitation (expired or not), then ask Clerk to revoke its e-mailed link.
+
+    `actor` is None for the command line, audited as "cli". Returns whether Clerk confirmed the revocation,
+    or None when no Clerk invitation is linked. The row is locked, so an invitation that is being accepted
+    at the same moment is not deleted."""
+    actor_id = actor.id if actor is not None else "cli"
+    invitation = _lock_unused(db, AdminInvitation.id == invitation_id)
     if invitation is None:
         raise not_found("invitation", invitation_id)
     clerk_id = invitation.clerk_invitation_id
     db.delete(invitation)
     db.commit()
-    if clerk_id:
-        clerk_users.revoke_invitation(clerk_id)
-    audit.record("admin_invite_revoked", actor.id, "invitation", invitation_id)
+    clerk_revoked = clerk_users.revoke_invitation(clerk_id) if clerk_id else None
+    audit.record(
+        "admin_invite_revoked", actor_id, "invitation", invitation_id,
+        clerk_revoked="not_linked" if clerk_revoked is None else clerk_revoked,
+    )
+    return clerk_revoked
 
 
 def act(db: Session, actor: User, user_id: uuid.UUID, body: AdministratorAction) -> AdministratorResponse:
