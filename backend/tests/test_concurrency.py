@@ -6,6 +6,7 @@ import os
 import threading
 import time
 import uuid
+from datetime import timedelta
 
 import pytest
 from alembic import command
@@ -14,9 +15,11 @@ from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
+from app.api.v1.endpoints import auth
 from app.core.config import settings
 from app.core.database import make_engine
 from app.core.rate_limit import DatabaseLimiter
+from app.models.admin_invitation import AdminInvitation
 from app.models.claim import Claim
 from app.models.item import Item
 from app.models.item_report import ItemReport
@@ -25,7 +28,8 @@ from app.models.user import User
 from app.schemas.claim import ClaimCreate, ClaimReview
 from app.schemas.lost_item import LostItemFields, LostItemStatusUpdate
 from app.schemas.report import ReportFields, ReportReview
-from app.services import accounts, claims, lost_items, reports, storage
+from app.services import accounts, administrators, claims, clerk_users, lost_items, reports, storage
+from app.services.common import utcnow
 from tests.conftest import png_bytes, submit_report
 from tests.test_postgres import _alembic_config, _drop_everything
 
@@ -407,3 +411,71 @@ def test_migration_0009_backfills_search_text_and_stops_on_double_recoveries(eng
         assert conn.scalar(text("SELECT search_text FROM items WHERE id = :phone"), ids) == "thing\ncall [hidden]\n"
         assert conn.scalar(text("SELECT search_text FROM items WHERE id = :card"), ids) is None
         assert "me@x.edu" not in conn.scalar(text("SELECT search_text FROM lost_items WHERE id = :l1"), ids)
+
+
+# ---- administrator invitations: accepting and revoking lock the same row ---------------------------------------
+
+NEW_EMAIL = "new.admin@campus.edu"
+
+
+def _invite(Session, email):
+    with Session() as db:
+        invitation = AdminInvitation(email=email, expires_at=utcnow() + timedelta(days=1))
+        db.add(invitation)
+        db.commit()
+        return invitation.id
+
+
+@pytest.fixture
+def new_person(monkeypatch):
+    """A verified Clerk user without a student ID: only an invitation lets them in."""
+    monkeypatch.setattr(clerk_users, "fetch_clerk_profile", lambda clerk_id: clerk_users.ClerkProfile(clerk_id, NEW_EMAIL, "New", "Admin", None))
+
+
+def _sign_in(clerk_user_id):
+    return lambda db: str(auth.resolve_current_user(db, clerk_user_id).role)
+
+
+@pytest.mark.parametrize("email, clerk_user_id", [("alice@campus.edu", "user_alice"), (NEW_EMAIL, "user_new")])
+def test_revocation_waits_for_an_acceptance_in_progress_and_is_then_refused(Session, users, new_person, email, clerk_user_id):
+    invitation_id = _invite(Session, email)
+    with Session() as accepting:
+        assert administrators.pending_invitation(accepting, email) is not None  # takes the lock
+        revocation, result = _in_thread(Session, lambda db: administrators.revoke_invitation(db, None, invitation_id))
+        _wait_until_blocked(Session)
+        assert _sign_in(clerk_user_id)(accepting) == "administrator"
+    revocation.join(timeout=20)
+    assert result == [404]
+    with Session() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        invitation = db.get(AdminInvitation, invitation_id)
+        assert user.role == "administrator" and invitation.accepted_at is not None and invitation.accepted_user_id == user.id
+
+
+@pytest.mark.parametrize("email, clerk_user_id, outcome", [("alice@campus.edu", "user_alice", "student"), (NEW_EMAIL, "user_new", 403)])
+def test_acceptance_waits_for_a_revocation_in_progress_and_grants_nothing(Session, users, new_person, email, clerk_user_id, outcome):
+    invitation_id = _invite(Session, email)
+    with Session() as revoking:
+        revoking.execute(text("SELECT 1 FROM admin_invitations WHERE id = :i FOR UPDATE"), {"i": invitation_id})
+        acceptance, result = _in_thread(Session, _sign_in(clerk_user_id))
+        _wait_until_blocked(Session)
+        administrators.revoke_invitation(revoking, None, invitation_id)
+    acceptance.join(timeout=20)
+    assert result == [outcome]
+    with Session() as db:
+        assert db.get(AdminInvitation, invitation_id) is None
+        assert db.scalar(select(func.count()).select_from(User).where(User.email == email, User.role == "administrator")) == 0
+
+
+@pytest.mark.parametrize("email, clerk_user_id", [("alice@campus.edu", "user_alice"), (NEW_EMAIL, "user_new")])
+def test_parallel_requests_of_an_invited_person_all_see_an_administrator(Session, users, new_person, email, clerk_user_id):
+    """A browser sends several requests at sign-in. Those that wait for the invitation must not answer as a student or 403."""
+    invitation_id = _invite(Session, email)
+    with Session() as first:
+        first.execute(text("SELECT 1 FROM admin_invitations WHERE id = :i FOR UPDATE"), {"i": invitation_id})
+        waiting = [_in_thread(Session, _sign_in(clerk_user_id)) for _ in range(2)]
+        _wait_until_blocked(Session, 2)
+        assert _sign_in(clerk_user_id)(first) == "administrator"
+    for thread, _ in waiting:
+        thread.join(timeout=20)
+    assert [result for _, result in waiting] == [["administrator"], ["administrator"]]

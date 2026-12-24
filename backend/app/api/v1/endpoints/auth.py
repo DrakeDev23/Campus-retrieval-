@@ -56,6 +56,10 @@ def _provision(db: Session, clerk_user_id: str) -> User:
     invitation = administrators.pending_invitation(db, profile.email)
     role = ROLE_ADMINISTRATOR if invitation is not None else ROLE_STUDENT
     if role == ROLE_STUDENT and not profile.student_id:
+        # A parallel first request may have used the invitation while this one waited for its lock.
+        existing = _find(db, clerk_user_id)
+        if existing:
+            return existing
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "A valid student ID (6 to 10 digits) is required to register. Contact the campus lost-and-found office.",

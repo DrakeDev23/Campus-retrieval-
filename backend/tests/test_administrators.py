@@ -4,11 +4,11 @@ import logging
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.models.admin_invitation import AdminInvitation
 from app.models.user import User
-from app.services import clerk_users
+from app.services import administrators, clerk_users
 from app.services.common import utcnow
 from tests.conftest import create_item
 
@@ -159,6 +159,31 @@ def test_revoking_an_invitation_removes_it_and_asks_clerk_to_revoke(client, h, S
     assert client.delete(f"{URL}/invitations/{invitation_id}", headers=h["admin"]).status_code == 404
 
 
+@pytest.mark.parametrize("known_student", [True, False])
+def test_an_invitation_revoked_during_sign_in_grants_nothing(client, h, Session, clerk_calls, monkeypatch, known_student):
+    """The invitation is found, but it is gone once the lock is acquired. Real row locks: test_concurrency.py."""
+    email = "alice@campus.edu" if known_student else "new@campus.edu"
+    with Session() as db:
+        db.add(AdminInvitation(email=email, expires_at=utcnow() + timedelta(days=1)))
+        db.commit()
+    real_lock_row = administrators.lock_row
+
+    def revoked_first(db, stmt):
+        db.execute(delete(AdminInvitation))
+        return real_lock_row(db, stmt)
+
+    monkeypatch.setattr(administrators, "lock_row", revoked_first)
+    monkeypatch.setattr(clerk_users, "fetch_clerk_profile", lambda clerk_id: clerk_users.ClerkProfile(clerk_id, email, "New", "Person", None))
+    headers = h["alice"] if known_student else {"Authorization": "Bearer test:user_new"}
+    response = client.get(f"{API}/auth/me", headers=headers)
+    if known_student:
+        assert response.status_code == 200 and response.json()["role"] == "student"
+    else:
+        assert response.status_code == 403
+        with Session() as db:
+            assert db.scalar(select(User).where(User.email == email)) is None
+
+
 # ---- last active administrator -------------------------------------------------------------------
 
 
@@ -232,7 +257,8 @@ def test_every_promote_demote_deactivate_and_reactivate_is_audited(client, h, Se
     for action in ("admin_promoted", "admin_deactivated", "admin_reactivated", "admin_demoted"):
         assert f"actor={actor}" in line(action, alice), action
     assert "action=admin_invited" in "\n".join(audit_lines)
-    assert "action=admin_invite_revoked" in "\n".join(audit_lines)
+    revoked = next(entry for entry in audit_lines if "action=admin_invite_revoked" in entry)
+    assert f"actor={actor}" in revoked and "clerk_revoked=True" in revoked
     assert "@" not in "\n".join(audit_lines)  # ids only, no addresses
 
 

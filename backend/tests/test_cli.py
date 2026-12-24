@@ -1,14 +1,18 @@
-"""`python -m app.cli create-admin`: the same logic as POST /admin/administrators, for operators."""
+"""`python -m app.cli`: the same logic as the /admin/administrators routes, for operators."""
 
 import logging
+import uuid
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from app import cli
 from app.models.admin_invitation import AdminInvitation
 from app.models.user import User
 from app.services import clerk_users
+from app.services.common import utcnow
 
 EMAIL = "first.admin@campus.edu"
 
@@ -115,3 +119,107 @@ def test_a_cli_invitation_makes_the_first_sign_in_an_administrator_without_a_stu
     monkeypatch.setattr(clerk, "fetch_clerk_profile", lambda clerk_user_id: clerk.ClerkProfile(clerk_user_id, EMAIL, "First", "Admin", None))
     response = client.get("/api/v1/auth/me", headers={"Authorization": "Bearer test:user_first_admin"})
     assert response.status_code == 200 and response.json()["role"] == "administrator"
+
+
+# ---- revoke-admin-invite -------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def clerk_revoke(db_and_clerk, monkeypatch):
+    """Records the Clerk invitation IDs asked to be revoked; `result` is Clerk's answer."""
+    state = {"calls": [], "result": True}
+    monkeypatch.setattr(clerk_users, "revoke_invitation", lambda clerk_id: state["calls"].append(clerk_id) or state["result"])
+    return state
+
+
+def add_invitation(Session, **fields):
+    values = {"email": EMAIL, "clerk_invitation_id": "inv_cli", "expires_at": utcnow() + timedelta(days=1), **fields}
+    with Session() as db:
+        invitation = AdminInvitation(**values)
+        db.add(invitation)
+        db.commit()
+        return invitation.id
+
+
+def revoke(invitation_id):
+    return cli.main(["revoke-admin-invite", "--id", str(invitation_id)])
+
+
+def exists(Session, invitation_id):
+    with Session() as db:
+        return db.get(AdminInvitation, invitation_id) is not None
+
+
+def test_revoke_deletes_the_invitation_and_revokes_it_in_clerk(clerk_revoke, clerk_deletions, Session, audit_lines, capsys):
+    invitation_id = add_invitation(Session)
+    other_id = add_invitation(Session, email="other@campus.edu", clerk_invitation_id="inv_other")
+    assert revoke(invitation_id) == 0
+    assert "is revoked" in capsys.readouterr().out
+    assert not exists(Session, invitation_id) and exists(Session, other_id)
+    assert clerk_revoke["calls"] == ["inv_cli"]
+    assert clerk_deletions == []  # the Clerk user account is never touched
+    [line] = audit_lines
+    assert "action=admin_invite_revoked actor=cli" in line and f"id={invitation_id}" in line and "clerk_revoked=True" in line
+    assert "@" not in line
+    assert run("--email", EMAIL) == 0  # the address can be invited again
+
+
+@pytest.mark.parametrize("clerk_id, clerk_calls", [("inv_cli", ["inv_cli"]), (None, [])])
+def test_revoke_accepts_an_expired_invitation(clerk_revoke, Session, clerk_id, clerk_calls):
+    invitation_id = add_invitation(Session, clerk_invitation_id=clerk_id, expires_at=utcnow() - timedelta(days=1))
+    assert revoke(invitation_id) == 0
+    assert not exists(Session, invitation_id) and clerk_revoke["calls"] == clerk_calls
+
+
+def test_revoke_without_a_linked_clerk_invitation_says_so(clerk_revoke, Session, audit_lines, capsys):
+    assert revoke(add_invitation(Session, clerk_invitation_id=None)) == 0
+    assert "no linked Clerk invitation" in capsys.readouterr().out
+    assert clerk_revoke["calls"] == [] and "clerk_revoked=not_linked" in audit_lines[0]
+
+
+@pytest.mark.parametrize("value", ["not-a-uuid", "", "1234"])
+def test_revoke_rejects_an_invalid_uuid_before_opening_the_database(clerk_revoke, monkeypatch, value, capsys):
+    monkeypatch.setattr(cli, "SessionLocal", lambda: pytest.fail("the database must not be opened"))
+    with pytest.raises(SystemExit) as stop:
+        revoke(value)
+    assert stop.value.code == 2
+    assert "invalid UUID value" in capsys.readouterr().err
+
+
+def test_revoke_of_an_unknown_invitation_is_refused(clerk_revoke, audit_lines, capsys):
+    assert revoke(uuid.uuid4()) == 1
+    assert "no unused invitation" in capsys.readouterr().err
+    assert clerk_revoke["calls"] == [] and audit_lines == []
+
+
+def test_revoke_of_an_accepted_invitation_is_refused_and_keeps_it(clerk_revoke, Session, audit_lines, capsys):
+    invitation_id = add_invitation(Session, accepted_at=utcnow())
+    assert revoke(invitation_id) == 1
+    assert "already accepted" in capsys.readouterr().err
+    assert exists(Session, invitation_id)
+    assert clerk_revoke["calls"] == [] and audit_lines == []
+
+
+def test_revoke_reports_a_clerk_failure_but_the_invitation_is_gone(clerk_revoke, Session, audit_lines, capsys):
+    clerk_revoke["result"] = False
+    invitation_id = add_invitation(Session)
+    assert revoke(invitation_id) == 3
+    assert "Clerk did not confirm" in capsys.readouterr().err
+    assert not exists(Session, invitation_id)
+    assert "actor=cli" in audit_lines[0] and "clerk_revoked=False" in audit_lines[0]
+
+
+def test_revoke_hides_database_error_details(clerk_revoke, Session, monkeypatch, audit_lines, capsys):
+    invitation_id = add_invitation(Session)
+
+    def fail(self):
+        raise OperationalError("DELETE", {}, Exception("connection to db.internal failed for user neon_owner"))
+
+    monkeypatch.setattr(Session.class_, "commit", fail)
+    assert revoke(invitation_id) == 3
+    output = capsys.readouterr()
+    assert "Database problem (OperationalError)" in output.err
+    assert "neon_owner" not in output.out + output.err and "db.internal" not in output.out + output.err
+    monkeypatch.undo()
+    assert exists(Session, invitation_id)
+    assert clerk_revoke["calls"] == [] and audit_lines == []

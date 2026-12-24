@@ -182,7 +182,8 @@ primary verified email, name and student ID from the Clerk Backend API. If that 
 a pending, unexpired administrator invitation, the row is created as `administrator`. Invitations
 come from the Administrators page or, for the first administrator, from
 `python -m app.cli create-admin --email <email>` (in Docker:
-`docker compose exec backend python -m app.cli create-admin --email <email>`). Roles are only ever read from the
+`docker compose exec backend python -m app.cli create-admin --email <email>`). To withdraw an unused invitation:
+`python -m app.cli revoke-admin-invite --id <invitation_uuid>`. Roles are only ever read from the
 database, never from the token or Clerk metadata. `require_admin` and `require_student` return 403
 for other roles.
 
