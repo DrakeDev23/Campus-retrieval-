@@ -238,4 +238,22 @@ describe('public navigation', () => {
     expect(nav.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
     expect(nav.getByRole('link', { name: 'How It Works' })).not.toHaveAttribute('aria-current');
   });
+
+  it('has a phone navigation with the same links plus Browse, which follows the current section', async () => {
+    const user = userEvent.setup();
+    window.scrollTo = vi.fn();
+    renderLanding();
+    const nav = within(screen.getByRole('navigation', { name: 'Mobile' }));
+    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Home', 'Browse', 'How It Works', 'FAQ']);
+    expect(nav.getByRole('link', { name: 'Browse' })).toHaveAttribute('href', ROUTES.items);
+    expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+
+    window.scrollTo.mockClear();
+    await user.click(nav.getByRole('link', { name: 'Home' }));
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+
+    await user.click(nav.getByRole('link', { name: 'FAQ' }));
+    expect(nav.getByRole('link', { name: 'FAQ' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
+  });
 });

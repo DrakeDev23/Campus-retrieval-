@@ -42,7 +42,7 @@ export default function FeaturesSection() {
   ];
 
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 p-8 sm:p-12 lg:p-14 shadow-2xl border border-blue-900/40">
+    <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 p-5 sm:p-12 lg:p-14 shadow-2xl border border-blue-900/40">
       <img src={campusBg} alt="University campus interior texture" className="absolute inset-0 h-full w-full rounded-3xl object-cover opacity-10 mix-blend-overlay pointer-events-none" />
 
       <div className="relative z-10 max-w-4xl">
@@ -51,15 +51,15 @@ export default function FeaturesSection() {
           Built for campus
         </div>
 
-        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-[1.15]">
+        <h2 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-[1.15]">
           Why Use CampusRetrieval
         </h2>
 
-        <p className="mt-4 text-base sm:text-lg text-slate-300 leading-relaxed max-w-3xl">
+        <p className="mt-3 sm:mt-4 text-base sm:text-lg text-slate-300 leading-relaxed max-w-3xl">
           One place to report, search and claim lost property, with staff review, hidden personal details on sensitive items and a PIN-checked handover.
         </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 mt-10">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 lg:gap-8 mt-6 sm:mt-10">
           {features.map((feature) => (
             <div key={feature.title} className="flex items-start gap-4">
               <div className="w-10 h-10 rounded-xl bg-yellow-400/10 border border-yellow-400/20 text-yellow-300 flex items-center justify-center shrink-0">
