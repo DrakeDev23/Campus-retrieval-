@@ -84,6 +84,35 @@ describe('ForgotPasswordFlow', () => {
     expect(h.setActive).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a request error', clerkError({ code: 'form_param_unknown', message: 'x is not a valid parameter', meta: { paramName: 'x' } }), /something went wrong on our side/i],
+    ['an error on a field this step does not show', clerkError({ code: 'odd', message: 'raw detail', meta: { paramName: 'code' } }), /something went wrong/i],
+    ['a lost connection', new Error('network'), /check your connection/i],
+  ])('shows a safe message and allows another try after %s', async (_name, error, expected) => {
+    h.signIn.resetPassword.mockRejectedValueOnce(error);
+    const onDone = vi.fn();
+    const user = userEvent.setup();
+    renderWithProviders(<ForgotPasswordFlow onBack={() => {}} onDone={onDone} />);
+    await toPasswordStep(user);
+    await user.type(screen.getByLabelText(/^new password$/i), LONG);
+    await user.type(screen.getByLabelText(/confirm new password/i), LONG);
+    await user.click(screen.getByRole('button', { name: /change password and sign in/i }));
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(/not a valid parameter|raw detail/i)).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /change password and sign in/i })); // not stuck loading
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+  });
+
+  it('shows a Clerk problem with the address on the email field', async () => {
+    h.signIn.create.mockRejectedValue(clerkError({ code: 'form_param_format_invalid', message: 'Enter a valid address.', meta: { paramName: 'identifier' } }));
+    const user = userEvent.setup();
+    renderWithProviders(<ForgotPasswordFlow onBack={() => {}} />);
+    await user.type(screen.getByLabelText(/email address/i), 'person@campus.edu');
+    await user.click(screen.getByRole('button', { name: /send code/i }));
+    expect(await screen.findByText('Enter a valid address.')).toBeInTheDocument();
+  });
+
   it('continues to the code step even when no account has that address (no way to look addresses up)', async () => {
     h.signIn.create.mockRejectedValue(clerkError({ code: 'form_identifier_not_found', message: "Couldn't find your account." }));
     const user = userEvent.setup();
@@ -93,8 +122,8 @@ describe('ForgotPasswordFlow', () => {
     expect(screen.getByText(/if an account exists/i)).toBeInTheDocument();
   });
 
-  it('gives one message for a wrong or expired code', async () => {
-    h.signIn.attemptFirstFactor.mockRejectedValue(clerkError({ code: 'form_code_incorrect', message: 'Incorrect code' }));
+  it.each(['form_code_incorrect', 'verification_expired'])('gives one message for a wrong or expired code (%s)', async (code) => {
+    h.signIn.attemptFirstFactor.mockRejectedValue(clerkError({ code, message: 'Clerk wording' }));
     const user = userEvent.setup();
     renderWithProviders(<ForgotPasswordFlow onBack={() => {}} />);
     await toCodeStep(user);

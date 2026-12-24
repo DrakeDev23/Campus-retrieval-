@@ -9,6 +9,7 @@ import { PASSWORD_HINT, validateConfirmPassword, validateEmail, validateNewPassw
 
 const STRATEGY = 'reset_password_email_code';
 const RESEND_COOLDOWN_S = 30;
+const UNEXPECTED = 'Something went wrong. Try again in a moment.';
 
 /**
  * "Forgot password?" for /login and /admin/login, with Clerk's reset-password email-code strategy:
@@ -57,8 +58,10 @@ export default function ForgotPasswordFlow({ onBack, onDone, initialEmail = '' }
       await work();
     } catch (err) {
       const { fields, form } = readClerkErrors(err);
-      setErrors((prev) => ({ ...prev, ...fields }));
-      setFormError(form);
+      // Clerk may name a field this step does not show. That must not end in silence.
+      const message = fields[step] || (step === 'email' && fields.identifier) || '';
+      setErrors((prev) => ({ ...prev, [step]: message }));
+      setFormError(form || (message ? '' : UNEXPECTED));
     }
     setLoading(false);
   };
