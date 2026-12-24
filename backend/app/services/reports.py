@@ -125,6 +125,8 @@ def update(db: Session, viewer: User, report_id: uuid.UUID, body: ReportUpdate) 
     for name in body.model_fields_set:
         setattr(report, name, getattr(body, name))
     db.commit()
+    if report.user_id != viewer.id:  # staff changed a student's own words
+        audit.record("report_updated", viewer.id, "report", report.id, fields=",".join(sorted(body.model_fields_set)))
     return report
 
 
@@ -148,6 +150,8 @@ def add_photo(db: Session, viewer: User, report_id: uuid.UUID, image: storage.Va
         _require_pending(report, "given new photos")
         photo = photos.add_photo(db, image, key, report=report, make_primary=make_primary)
         db.commit()
+    if report.user_id != viewer.id:
+        audit.record("report_photo_added", viewer.id, "report", report_id, photo_id=photo.id)
     return photo
 
 

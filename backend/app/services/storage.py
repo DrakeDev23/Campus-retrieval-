@@ -277,7 +277,8 @@ def _reencode(data: bytes, mime_type: str) -> bytes:
             image = ImageOps.exif_transpose(image)
             if expected == "JPEG" and image.mode not in ("RGB", "L"):
                 image = image.convert("RGB")
-            options = {"JPEG": {"quality": 90, "optimize": True}, "PNG": {"optimize": True}, "WEBP": {"quality": 90}}[expected]
+            # comment: Pillow copies a JPEG comment from the original unless told otherwise.
+            options = {"JPEG": {"quality": 90, "optimize": True, "comment": b""}, "PNG": {"optimize": True}, "WEBP": {"quality": 90}}[expected]
             out = io.BytesIO()
             image.save(out, format=expected, **options)
     except HTTPException:
@@ -405,6 +406,8 @@ def presigned_get_urls(keys: list[str]) -> dict[str, str]:
         if response.status_code != 200:
             raise _fail("sign", f"{len(missing)} object(s)", response)
         rows = response.json()
+        if not isinstance(rows, list):
+            raise ValueError("not a list")
     except httpx.HTTPError as exc:
         raise _fail("sign", f"{len(unique)} object(s)", exc=exc) from exc
     except ValueError as exc:

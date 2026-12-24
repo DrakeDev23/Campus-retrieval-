@@ -308,6 +308,7 @@ def add_photo(db: Session, admin: User, item_id: uuid.UUID, image: storage.Valid
         item = visible_item(db, admin, item_id, lock=True)
         photo = photos.add_photo(db, image, key, item=item, make_primary=make_primary)
         db.commit()
+    audit.record("item_photo_added", admin.id, "item", item_id, photo_id=photo.id)
     return photo
 
 
@@ -326,6 +327,7 @@ def set_primary(db: Session, admin: User, item_id: uuid.UUID, photo_id: uuid.UUI
         db.flush()
         photo.is_primary = True
         db.commit()
+        audit.record("item_photo_primary_changed", admin.id, "item", item_id, photo_id=photo.id)
     return photo
 
 
@@ -339,4 +341,5 @@ def delete_photo(db: Session, admin: User, item_id: uuid.UUID, photo_id: uuid.UU
         if successor is not None:
             successor.is_primary = True
     db.commit()
+    audit.record("item_photo_deleted", admin.id, "item", item_id, photo_id=photo_id)
     storage.delete_object(key)
